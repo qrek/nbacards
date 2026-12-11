@@ -48,21 +48,42 @@ function parseJson(text: string): Raw {
   return JSON.parse(m[0]);
 }
 
-async function gemini(image: Uint8Array, mime: string, key: string): Promise<Raw> {
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean) as string[])];
+let geminiGood: string | null = null; // dernier modèle qui a répondu
+
+async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number): Promise<Raw> {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": key, "content-type": "application/json" },
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(ms),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt() }] },
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { text: "Identifie cette carte. JSON uniquement." }] }],
       generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
     }),
   });
-  if (!r.ok) throw new Error(`Gemini HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error(`Gemini ${model} HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
   const j = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return parseJson((j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join(""));
+}
+
+/** Essaie les modèles dans l'ordre (surcharge 503 / quota 429 / modèle inconnu 404 => suivant). */
+async function gemini(image: Uint8Array, mime: string, key: string): Promise<Raw> {
+  const order = geminiGood ? [geminiGood, ...GEMINI_MODELS().filter((m) => m !== geminiGood)] : GEMINI_MODELS();
+  const errors: string[] = [];
+  const t0 = Date.now();
+  for (const m of order) {
+    if (Date.now() - t0 > 9000) break;
+    try {
+      const out = await geminiCall(m, image, mime, key, 7000);
+      geminiGood = m;
+      return out;
+    } catch (e) {
+      errors.push(String(e).slice(0, 200));
+      if (geminiGood === m) geminiGood = null;
+    }
+  }
+  throw new Error(errors.join(" | "));
 }
 
 async function anthropic(image: Uint8Array, mime: string, key: string): Promise<Raw> {
