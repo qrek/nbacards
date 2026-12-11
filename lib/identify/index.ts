@@ -10,11 +10,11 @@ export const ENGINES: Engine[] = [
   { name: "llm", enabled: llmEnabled, run: identifyLlm },
 ];
 
-export async function identify(img: Uint8Array, mime: string, hint: FusionHint): Promise<Identification> {
+export async function identify(img: Uint8Array, mime: string, hint: FusionHint, mode?: string): Promise<Identification> {
   const t0 = Date.now();
   const active = ENGINES.filter((e) => e.enabled());
   // LLM_MODE=fallback (défaut) : le LLM n'est appelé que si le 1er moteur doute -> coût minimal. LLM_MODE=always : toujours en parallèle.
-  const always = process.env.LLM_MODE === "always";
+  const always = (mode || process.env.LLM_MODE) === "always";
   const first = active.filter((e) => always || e.name !== "llm");
   const results = await Promise.all(first.map((e) => e.run(img, mime)));
   let id = fuse(results, hint);
