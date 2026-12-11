@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   if (!(await pinOk(req))) return unauthorized();
   const since = Number(new URL(req.url).searchParams.get("since") ?? 0);
-  const [config, scans] = await Promise.all([getConfig(), listScans(since)]);
-  return Response.json({ config, scans, now: Date.now(), store: storeKind });
+  const [config, all] = await Promise.all([getConfig(), listScans(0)]);
+  return Response.json({ config, scans: all.filter((s) => s.updatedAt > since), ids: all.map((s) => s.id), now: Date.now(), store: storeKind });
 }
 export async function PUT(req: Request) {
   if (!(await pinOk(req))) return unauthorized();

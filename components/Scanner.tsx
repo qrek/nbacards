@@ -42,6 +42,9 @@ export default function Scanner() {
   const whoRef = useRef(who), boxRef = useRef(box), cfgRef = useRef(cfg);
   whoRef.current = who; boxRef.current = box; cfgRef.current = cfg;
   const announced = useRef(new Set<string>());
+  const busy = useRef(new Set<string>()); // scans avec une requête locale en cours
+  const pauseRef = useRef(false); // panneau de confirmation ouvert => pas de capture automatique
+  const [notice, setNotice] = useState<string | null>(null);
 
   const api = useCallback(async (url: string, init?: RequestInit) => {
     const r = await fetch(url, init);
@@ -56,16 +59,21 @@ export default function Scanner() {
   const sync = useCallback(async () => {
     try {
       const r = await api(`/api/session?since=${sinceRef.current}`);
-      const j = (await r.json()) as { config: SessionConfig; scans: Scan[]; now: number };
-      setCfg(j.config);
-      if (j.scans.length) {
-        sinceRef.current = Math.max(...j.scans.map((s) => s.updatedAt));
-        setItems((prev) => {
-          const next = { ...prev };
-          for (const s of j.scans) next[s.id] = { ...(next[s.id] ?? { id: s.id, ts: s.ts }), status: "done", scan: s, ts: s.ts };
-          return next;
-        });
-      }
+      const j = (await r.json()) as { config: SessionConfig; scans: Scan[]; ids?: string[]; now: number };
+      setCfg((c) => (JSON.stringify(c) === JSON.stringify(j.config) ? c : j.config));
+      if (j.scans.length) sinceRef.current = Math.max(...j.scans.map((s) => s.updatedAt));
+      const alive = j.ids ? new Set(j.ids) : null;
+      setItems((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const s of j.scans) {
+          if (busy.current.has(s.id) || (next[s.id]?.scan?.updatedAt ?? 0) >= s.updatedAt) continue; // une action locale est en cours ou plus récente
+          next[s.id] = { ...(next[s.id] ?? { id: s.id, ts: s.ts }), status: "done", scan: s, ts: s.ts };
+          changed = true;
+        }
+        if (alive) for (const id of Object.keys(next)) if (next[id].scan && !alive.has(id) && !busy.current.has(id)) { delete next[id]; changed = true; }
+        return changed ? next : prev;
+      });
     } catch {}
   }, [api]);
   useEffect(() => {
@@ -126,6 +134,7 @@ export default function Scanner() {
     async (card: HTMLCanvasElement) => {
       const id = crypto.randomUUID();
       const thumb = thumbOf(card);
+      busy.current.add(id);
       setItems((p) => ({ ...p, [id]: { id, thumb, status: "pending", ts: Date.now() } }));
       setFocus(id);
       setExpand(false);
@@ -145,7 +154,9 @@ export default function Scanner() {
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         setItems((p) => ({ ...p, [id]: { ...p[id], status: "done", scan: j.scan } }));
       } catch (e) {
-        setItems((p) => ({ ...p, [id]: { ...p[id], status: "error", error: String(e) } }));
+        setItems((p) => ({ ...p, [id]: { ...p[id], status: "error", error: e instanceof Error ? e.message : String(e) } }));
+      } finally {
+        busy.current.delete(id);
       }
     },
     [api],
@@ -203,6 +214,8 @@ export default function Scanner() {
     let lastSig: number[] | null = null;
     let lastShot = 0;
     let sharpAvg = 0;
+    let armed = true; // se réarme quand la carte quitte le cadre : jamais 2 scans de la même carte
+    let goneSince = 0;
     const tick = () => {
       if (stop) return;
       const v = videoRef.current;
@@ -226,20 +239,26 @@ export default function Scanner() {
             const sharpOk = det.sharp > 90 || (det.sharp > sharpAvg * 0.85 && stableMs > 700);
             const g = guideRect();
             setQuadView({ pts: q.map((p) => `${(p.x - g.ox) * g.scale},${(p.y - g.oy) * g.scale}`).join(" "), ok: stableMs > 300 && sharpOk });
-            if (stableMs > 300 && sharpOk && now - lastShot > 900) {
+            goneSince = 0;
+            if (stableMs > 300 && sharpOk && now - lastShot > 900 && !pauseRef.current) {
               const full = grabFull();
               const card = warpCard(cv, full, q);
               const sig = signature(card);
-              if (!lastSig || sigDiff(sig, lastSig) > 14) {
+              const diff = lastSig ? sigDiff(sig, lastSig) : 999;
+              // carte retirée puis une autre posée : petit écart suffit ; carte restée dans le cadre : il faut une image nettement différente
+              if (diff > (armed ? 12 : 32)) {
                 lastSig = sig;
-                lastShot = now;
+                armed = false;
                 submit(card);
               }
+              lastShot = now;
             }
           } else {
             prev = null;
             lastQuad.current = null;
             stableSince = now;
+            if (!goneSince) goneSince = now;
+            else if (now - goneSince > 350) armed = true;
             setQuadView(null);
           }
         } catch {}
@@ -291,8 +310,8 @@ export default function Scanner() {
       const v = eur(s);
       if (v > 50) {
         setHit(s);
-        beep([660, 880, 1320, 1760], 0.12);
-        haptic([80, 60, 80, 60, 200]);
+        beep([880, 1320], 0.1);
+        haptic([60, 50, 120]);
         setTimeout(() => setHit(null), 2600);
       } else if (first && it.id === focus) beep(v >= 10 ? [880, 1320] : v >= 1 ? [700] : [300], 0.06);
     }
@@ -300,13 +319,20 @@ export default function Scanner() {
 
   const patch = async (id: string, body: Record<string, unknown>) => {
     haptic(10);
-    setItems((p) => ({ ...p, [id]: { ...p[id], status: "pending" } }));
+    busy.current.add(id);
+    setItems((p) => (p[id] ? { ...p, [id]: { ...p[id], status: "pending" } } : p));
     try {
       const r = await api("/api/scan", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, ...body }) });
       const j = await r.json();
-      setItems((p) => ({ ...p, [id]: { ...p[id], status: "done", scan: j.scan ?? p[id].scan } }));
-    } catch {
-      setItems((p) => ({ ...p, [id]: { ...p[id], status: "done" } }));
+      if (!r.ok || !j.scan) throw new Error(j.error || `HTTP ${r.status}`);
+      setItems((p) => (p[id] ? { ...p, [id]: { ...p[id], status: "done", scan: j.scan } } : p));
+      setExpand(false);
+    } catch (e) {
+      setItems((p) => (p[id] ? { ...p, [id]: { ...p[id], status: "done" } } : p));
+      setNotice(`Modification non enregistrée (${e instanceof Error ? e.message : e}). Réessaie.`);
+      setTimeout(() => setNotice(null), 4000);
+    } finally {
+      busy.current.delete(id);
     }
     setSearch("");
     setHits([]);
@@ -336,14 +362,15 @@ export default function Scanner() {
   if (needPin)
     return (
       <form onSubmit={submitPin} className="flex h-dvh flex-col items-center justify-center gap-4 p-6">
-        <div className="text-3xl font-black">RIP NIGHT 🔥</div>
-        <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Code PIN" className="w-56 rounded-2xl bg-zinc-800 p-4 text-center text-2xl tracking-widest outline-none" />
-        <button className="w-56 rounded-2xl bg-amber-400 p-4 text-lg font-bold text-black">Entrer</button>
+        <div className="text-sm font-medium uppercase tracking-[0.3em] text-zinc-400">Rip Night</div>
+        <input autoFocus inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Code PIN" className="w-56 rounded-lg border border-white/15 bg-transparent p-4 text-center text-2xl tracking-[0.2em] outline-none focus:border-white/50" />
+        <button className="w-56 rounded-lg bg-white p-3.5 text-base font-medium text-black">Entrer</button>
       </form>
     );
 
   const stats = cfg ? computeStats(scans, cfg) : null;
   const showConfirm = !!curScan && (curScan.needsConfirm || expand);
+  pauseRef.current = showConfirm && tab === "scan";
   const g = quadView;
   const t = curScan ? tier(curScan.price?.eur) : "none";
 
@@ -354,25 +381,25 @@ export default function Scanner() {
       {flash && <div className="absolute inset-0 bg-white/40" />}
       {tab === "scan" && (
         <svg className="pointer-events-none absolute inset-0 h-full w-full">
-          {g ? <polygon points={g.pts} fill="none" stroke={g.ok ? "#34d399" : "#fbbf24"} strokeWidth={4} strokeLinejoin="round" /> : <GuideFrame rect={videoRef.current?.videoWidth ? guideRect().screen : null} />}
+          {g ? <polygon points={g.pts} fill="none" stroke={g.ok ? "#ffffff" : "rgba(255,255,255,.45)"} strokeWidth={2} strokeLinejoin="round" /> : <GuideFrame rect={videoRef.current?.videoWidth ? guideRect().screen : null} />}
         </svg>
       )}
       {camError && tab === "scan" && (
-        <div className="absolute inset-x-6 top-1/3 rounded-2xl bg-zinc-900/90 p-4 text-center text-sm">Caméra indisponible ({camError}). Autorise la caméra dans Safari, ou utilise le bouton 🖼 pour envoyer une photo.</div>
+        <div className="absolute inset-x-6 top-1/3 rounded-lg bg-zinc-900/90 p-4 text-center text-sm">Caméra indisponible ({camError}). Autorise la caméra dans Safari, ou utilise le bouton Photo.</div>
       )}
 
       {/* barre du haut : qui ouvre / quelle box */}
       <div className="absolute inset-x-0 top-0 space-y-2 bg-gradient-to-b from-black/80 to-transparent px-3 pb-6 pt-[max(env(safe-area-inset-top),10px)]">
         <div className="flex gap-2">
           {cfg?.people.map((p) => (
-            <button key={p} onClick={() => setWho(p)} className={`flex-1 truncate rounded-full px-3 py-2.5 text-sm font-bold ${who === p ? "bg-white text-black" : "bg-white/15"}`}>{p}</button>
+            <button key={p} onClick={() => setWho(p)} className={`flex-1 truncate rounded-md px-3 py-2.5 text-sm font-medium ${who === p ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>{p}</button>
           ))}
-          {torchOk && <button onClick={toggleTorch} className={`rounded-full px-4 py-2.5 text-sm ${torch ? "bg-amber-300 text-black" : "bg-white/15"}`}>🔦</button>}
-          <button onClick={() => setAuto(!auto)} className={`rounded-full px-3 py-2.5 text-sm font-bold ${auto ? "bg-emerald-400 text-black" : "bg-white/15"}`}>{auto ? (cvState === "ready" ? "AUTO" : cvState === "failed" ? "AUTO ✗" : "AUTO…") : "MANUEL"}</button>
+          {torchOk && <button onClick={toggleTorch} className={`rounded-md px-3 py-2.5 text-sm font-medium ${torch ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>Lampe</button>}
+          <button onClick={() => setAuto(!auto)} className={`rounded-md px-3 py-2.5 text-sm font-medium ${auto ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>{auto ? (cvState === "ready" ? "Auto" : cvState === "failed" ? "Auto indispo." : "Auto…") : "Manuel"}</button>
         </div>
         <div className="flex gap-2">
           {cfg?.boxes.map((b) => (
-            <button key={b.id} onClick={() => setBox(b.id)} className={`flex-1 truncate rounded-full px-2 py-2 text-xs font-bold ${box === b.id ? "bg-amber-400 text-black" : "bg-white/15"}`}>{b.name}</button>
+            <button key={b.id} onClick={() => setBox(b.id)} className={`flex-1 truncate rounded-md px-2 py-2 text-xs font-medium ${box === b.id ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>{b.name}</button>
           ))}
         </div>
       </div>
@@ -386,28 +413,28 @@ export default function Scanner() {
       {/* bas : résultat + file + boutons */}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/90 to-transparent px-3 pb-[max(env(safe-area-inset-bottom),10px)] pt-8">
         {tab === "scan" && cur && (
-          <div className={`mb-2 rounded-3xl border bg-zinc-900/95 p-3 ${t === "gold" ? "border-amber-400" : t === "green" ? "border-emerald-500" : "border-white/10"}`}>
+          <div className={`mb-2 rounded-xl border bg-zinc-950/95 p-3 ${t === "gold" ? "border-amber-200/60" : "border-white/10"}`}>
             <div className="flex items-center gap-3" onClick={() => curScan && setExpand(!expand)}>
               {cur.thumb ? <img src={cur.thumb} alt="" className="h-24 w-[68px] rounded-lg object-cover" /> : <img src={`/api/thumb/${cur.id}`} alt="" className="h-24 w-[68px] rounded-lg bg-zinc-800 object-cover" />}
               <div className="min-w-0 flex-1">
                 {cur.status === "pending" && !curScan ? (
-                  <div className="animate-pulse text-lg text-zinc-400">Analyse…</div>
+                  <div className="text-sm text-zinc-400">Analyse en cours…</div>
                 ) : cur.status === "error" ? (
                   <div className="text-sm text-red-400">Erreur : {cur.error}</div>
                 ) : curScan?.card ? (
                   <>
-                    <div className="truncate text-xl font-black leading-tight">{curScan.card.player}{curScan.card.rc && <span className="ml-1.5 rounded bg-red-500 px-1 align-middle text-[10px]">RC</span>}</div>
+                    <div className="truncate text-lg font-semibold leading-tight">{curScan.card.player}{curScan.card.rc && <span className="ml-1.5 rounded border border-white/30 px-1 align-middle text-[10px] font-medium text-zinc-300">RC</span>}</div>
                     <div className="truncate text-xs text-zinc-400">{curScan.card.setLabel} · {curScan.card.sectionName} #{curScan.card.number}</div>
-                    <div className="mt-0.5 truncate text-sm font-bold" style={{ color: PILL_COLORS[curScan.parallel.color ?? ""] ?? (curScan.parallel.name === "Base" ? "#a1a1aa" : "#fff") }}>{parLabel(curScan)}</div>
-                    {curScan.needsConfirm && <div className="text-xs font-bold text-amber-300">À confirmer ↓</div>}
+                    <div className={`mt-0.5 flex items-center gap-1.5 truncate text-sm font-medium ${curScan.parallel.name === "Base" ? "text-zinc-400" : "text-white"}`}>{curScan.parallel.name !== "Base" && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PILL_COLORS[curScan.parallel.color ?? ""] ?? "#d4d4d8" }} />}{parLabel(curScan)}</div>
+                    {curScan.needsConfirm && <div className="text-xs font-medium text-amber-200">À vérifier</div>}
                   </>
                 ) : (
-                  <div className="text-base text-amber-300">Carte non reconnue — cherche le joueur ↓</div>
+                  <div className="text-sm text-zinc-300">Carte non reconnue. Cherche le joueur ci-dessous.</div>
                 )}
               </div>
               {curScan && (
                 <div className="text-right">
-                  <div className={`text-3xl font-black tabular-nums ${cur.status === "pending" ? "animate-pulse" : ""} ${TIER_TEXT[t]}`}>{curScan.price ? (curScan.price.basis === "triage" ? "~0 €" : fmt(curScan.price.eur)) : "…"}</div>
+                  <div className={`text-2xl font-semibold tabular-nums ${cur.status === "pending" ? "opacity-50" : ""} ${TIER_TEXT[t]}`}>{curScan.price ? (curScan.price.basis === "triage" ? "~0 €" : fmt(curScan.price.eur)) : "…"}</div>
                   {curScan.price && curScan.price.basis !== "triage" && (
                     <div className={`text-[11px] ${curScan.price.reliability === "high" ? "text-emerald-400" : curScan.price.reliability === "medium" ? "text-zinc-300" : "text-zinc-500"}`}>
                       {curScan.price.usd != null ? `$${curScan.price.usd} · ` : ""}{curScan.price.sold} vente{curScan.price.sold > 1 ? "s" : ""}{curScan.price.asks ? ` · ${curScan.price.asks} annonces` : ""}
@@ -423,8 +450,8 @@ export default function Scanner() {
                   {curScan.parallelOptions.map((o) => {
                     const on = optKey(o) === optKey(curScan.parallel);
                     return (
-                      <button key={optKey(o)} onClick={() => patch(cur.id, { parallel: { name: o.name, serial: o.serial } })} className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-bold ${on ? "bg-white text-black" : "bg-zinc-800"}`}>
-                        <span className="h-3 w-3 rounded-full border border-white/30" style={{ background: PILL_COLORS[o.color ?? ""] ?? (o.name === "Base" ? "#3f3f46" : "linear-gradient(135deg,#f0abfc,#67e8f9,#fde68a)") }} />
+                      <button key={optKey(o)} onClick={() => patch(cur.id, { parallel: { name: o.name, serial: o.serial } })} className={`flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2.5 text-sm font-medium ${on ? "bg-white text-black" : "bg-zinc-900 text-zinc-200 ring-1 ring-white/10"}`}>
+                        <span className="h-2.5 w-2.5 rounded-full border border-white/30" style={{ background: PILL_COLORS[o.color ?? ""] ?? (o.name === "Base" ? "#3f3f46" : "#d4d4d8") }} />
                         {optLabel(o)}
                       </button>
                     );
@@ -432,22 +459,22 @@ export default function Scanner() {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {curScan.candidates.map((c) => (
-                    <button key={c.key} onClick={() => patch(cur.id, { cardKey: c.key })} className={`rounded-2xl p-2.5 text-left ${c.key === curScan.card?.key ? "bg-white text-black" : "bg-zinc-800"}`}>
-                      <div className="truncate text-sm font-black">{c.player}</div>
+                    <button key={c.key} onClick={() => patch(cur.id, { cardKey: c.key })} className={`rounded-lg p-2.5 text-left ${c.key === curScan.card?.key ? "bg-white text-black" : "bg-zinc-900 ring-1 ring-white/10"}`}>
+                      <div className="truncate text-sm font-medium">{c.player}</div>
                       <div className="truncate text-[11px] opacity-70">{c.sectionName}</div>
                       <div className="truncate text-[10px] opacity-50">{c.setLabel.replace("Topps ", "")}</div>
                     </button>
                   ))}
                 </div>
                 <div className="flex gap-2">
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Autre joueur… (3 lettres)" className="min-w-0 flex-1 rounded-2xl bg-zinc-800 px-4 py-3 text-base outline-none" autoCapitalize="none" autoCorrect="off" />
-                  {curScan.needsConfirm && curScan.card && <button onClick={() => patch(cur.id, {})} className="rounded-2xl bg-emerald-400 px-5 font-black text-black">OK ✓</button>}
-                  <button onClick={() => remove(cur.id)} className="rounded-2xl bg-zinc-800 px-4 text-red-400">🗑</button>
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Autre joueur…" className="min-w-0 flex-1 rounded-lg bg-zinc-900 px-4 py-3 text-base outline-none ring-1 ring-white/10" autoCapitalize="none" autoCorrect="off" />
+                  {curScan.needsConfirm && curScan.card && <button onClick={() => patch(cur.id, {})} className="rounded-lg bg-white px-5 text-sm font-medium text-black">Valider</button>}
+                  <button onClick={() => remove(cur.id)} className="rounded-lg bg-zinc-900 px-3 text-sm text-zinc-400 ring-1 ring-white/10">Supprimer</button>
                 </div>
                 {hits.length > 0 && (
                   <div className="max-h-44 space-y-1 overflow-y-auto">
                     {hits.map((h) => (
-                      <button key={h.key} onClick={() => patch(cur.id, { cardKey: h.key })} className="block w-full truncate rounded-xl bg-zinc-800 px-3 py-2.5 text-left text-sm">
+                      <button key={h.key} onClick={() => patch(cur.id, { cardKey: h.key })} className="block w-full truncate rounded-lg bg-zinc-900 px-3 py-2.5 text-left text-sm ring-1 ring-white/10">
                         <b>{h.player}</b>{h.rc ? " RC" : ""} <span className="opacity-60">· {h.sectionName} #{h.number} · {h.setLabel.replace("Topps ", "")}</span>
                       </button>
                     ))}
@@ -455,8 +482,8 @@ export default function Scanner() {
                 )}
                 {curScan.price && (
                   <div className="flex gap-2 text-xs">
-                    <a href={curScan.price.links.ebay} target="_blank" rel="noreferrer" className="flex-1 rounded-xl bg-zinc-800 py-2 text-center">eBay ventes terminées ↗</a>
-                    <a href={curScan.price.links.p130} target="_blank" rel="noreferrer" className="flex-1 rounded-xl bg-zinc-800 py-2 text-center">130point ↗</a>
+                    <a href={curScan.price.links.ebay} target="_blank" rel="noreferrer" className="flex-1 rounded-lg py-2 text-center text-zinc-400 ring-1 ring-white/10">eBay, ventes terminées</a>
+                    <a href={curScan.price.links.p130} target="_blank" rel="noreferrer" className="flex-1 rounded-lg py-2 text-center text-zinc-400 ring-1 ring-white/10">130point</a>
                   </div>
                 )}
               </div>
@@ -468,36 +495,38 @@ export default function Scanner() {
             {list.slice(0, 30).map((it) => {
               const tt = tier(it.scan?.price?.eur);
               return (
-                <button key={it.id} onClick={() => { setFocus(it.id); setExpand(false); }} className={`relative shrink-0 overflow-hidden rounded-lg border-2 ${it.id === cur?.id ? "border-white" : it.scan?.needsConfirm ? "border-amber-400" : "border-transparent"}`}>
+                <button key={it.id} onClick={() => { setFocus(it.id); setExpand(false); }} className={`relative shrink-0 overflow-hidden rounded-md border ${it.id === cur?.id ? "border-white" : it.scan?.needsConfirm ? "border-amber-200/70" : "border-white/10"}`}>
                   <img src={it.thumb ?? `/api/thumb/${it.id}`} alt="" className="h-14 w-10 bg-zinc-800 object-cover" />
-                  <span className={`absolute inset-x-0 bottom-0 bg-black/75 text-center text-[9px] font-bold ${TIER_TEXT[tt]}`}>{it.status === "pending" && !it.scan ? "…" : it.scan?.price ? (it.scan.price.basis === "triage" ? "0" : fmt(it.scan.price.eur).replace(" €", "€")) : "?"}</span>
+                  <span className={`absolute inset-x-0 bottom-0 bg-black/75 text-center text-[9px] font-medium ${TIER_TEXT[tt]}`}>{it.status === "pending" && !it.scan ? "…" : it.scan?.price ? (it.scan.price.basis === "triage" ? "0" : fmt(it.scan.price.eur).replace(" €", "€")) : "?"}</span>
                 </button>
               );
             })}
           </div>
         )}
         <div className="flex items-center justify-between gap-3">
-          <label className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-2xl">
-            🖼<input type="file" accept="image/*" className="hidden" onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = ""; }} />
+          <label className="flex h-12 w-20 items-center justify-center rounded-md bg-black/50 text-sm font-medium text-zinc-200 ring-1 ring-white/15">
+            Photo<input type="file" accept="image/*" className="hidden" onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           {tab === "scan" ? (
-            <button onClick={manualCapture} aria-label="Capturer" className="h-[72px] w-[72px] rounded-full border-4 border-white bg-white/30 active:bg-white" />
+            <button onClick={manualCapture} aria-label="Capturer" className="h-[68px] w-[68px] rounded-full border-2 border-white bg-white/10 active:bg-white" />
           ) : (
-            <button onClick={() => setTab("scan")} className="h-[72px] rounded-full bg-white px-8 text-lg font-black text-black">📷 Scanner</button>
+            <button onClick={() => setTab("scan")} className="h-12 rounded-md bg-white px-8 text-sm font-medium text-black">Scanner</button>
           )}
-          <button onClick={() => setTab(tab === "scan" ? "session" : "scan")} className="flex h-14 min-w-14 flex-col items-center justify-center rounded-full bg-white/15 px-3 text-xs font-bold leading-tight">
+          <button onClick={() => setTab(tab === "scan" ? "session" : "scan")} className="flex h-12 w-20 flex-col items-center justify-center rounded-md bg-black/50 text-xs font-medium leading-tight ring-1 ring-white/15">
             <span>{stats ? fmt(stats.total) : "…"}</span>
             <span className="opacity-60">{scans.length} cartes</span>
           </button>
         </div>
       </div>
 
+      {notice && <div className="absolute inset-x-4 top-28 z-40 rounded-lg bg-zinc-950 px-4 py-3 text-center text-sm text-zinc-200 ring-1 ring-white/20">{notice}</div>}
+      {pauseRef.current && auto && <div className="pointer-events-none absolute inset-x-0 top-[26%] text-center text-xs text-zinc-300">Scan automatique en pause : vérifie la carte ci-dessous</div>}
       {hit && (
-        <div className="hit-overlay absolute inset-0 z-50 flex flex-col items-center justify-center bg-amber-400 text-black" onClick={() => setHit(null)}>
-          <div className="hit-pop text-7xl font-black">HIT 🔥</div>
-          <div className="mt-4 px-6 text-center text-3xl font-black">{hit.card?.player}</div>
-          <div className="text-lg font-bold">{parLabel(hit)}</div>
-          <div className="mt-3 text-6xl font-black tabular-nums">{fmt(eur(hit))}</div>
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/95 px-8 text-center" onClick={() => setHit(null)}>
+          <div className="text-xs font-medium uppercase tracking-[0.3em] text-amber-200">Plus de 50 €</div>
+          <div className="mt-5 text-3xl font-semibold">{hit.card?.player}</div>
+          <div className="mt-1 text-base text-zinc-400">{parLabel(hit)}</div>
+          <div className="mt-6 text-6xl font-semibold tabular-nums text-amber-200">{fmt(eur(hit))}</div>
         </div>
       )}
     </div>
@@ -506,5 +535,5 @@ export default function Scanner() {
 
 function GuideFrame({ rect }: { rect: { x: number; y: number; w: number; h: number } | null }) {
   if (!rect) return null;
-  return <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={14} fill="none" stroke="rgba(255,255,255,.55)" strokeWidth={2} strokeDasharray="10 8" />;
+  return <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={10} fill="none" stroke="rgba(255,255,255,.4)" strokeWidth={1.5} />;
 }

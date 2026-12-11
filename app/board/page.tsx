@@ -46,8 +46,8 @@ export default function Board() {
   if (needPin)
     return (
       <form className="flex h-dvh flex-col items-center justify-center gap-4" onSubmit={async (e) => { e.preventDefault(); const r = await fetch("/api/auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin }) }); if (r.ok) setNeedPin(false); else setPin(""); }}>
-        <div className="text-4xl font-black">RIP NIGHT 🔥</div>
-        <input autoFocus type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Code PIN" className="rounded-2xl bg-zinc-800 p-4 text-center text-2xl outline-none" />
+        <div className="text-sm font-medium uppercase tracking-[0.3em] text-zinc-400">Rip Night</div>
+        <input autoFocus type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Code PIN" className="rounded-lg bg-zinc-900 p-4 text-center text-2xl outline-none" />
       </form>
     );
   if (!cfg) return <div className="flex h-dvh items-center justify-center text-zinc-500">Chargement…</div>;
@@ -60,14 +60,14 @@ export default function Board() {
   return (
     <main className="grid h-dvh grid-cols-[1.1fr_1fr_1.2fr] gap-5 overflow-hidden bg-zinc-950 p-5 text-white">
       {/* dernier scan */}
-      <section className="flex flex-col rounded-3xl bg-zinc-900 p-5">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-zinc-500">Dernier scan</h2>
+      <section className="flex flex-col rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
+        <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Dernier scan</h2>
         {last ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center">
-            <img key={last.id} src={`/api/thumb/${last.id}`} alt="" className="max-h-[48vh] rounded-2xl shadow-2xl" />
-            <div className="text-4xl font-black leading-tight">{last.card?.player ?? "Non reconnue"}{last.card?.rc && <span className="ml-2 rounded bg-red-500 px-2 align-middle text-base">RC</span>}</div>
+            <img key={last.id} src={`/api/thumb/${last.id}`} alt="" className="max-h-[48vh] rounded-lg shadow-2xl" />
+            <div className="text-4xl font-semibold leading-tight">{last.card?.player ?? "Non reconnue"}{last.card?.rc && <span className="ml-2 rounded border border-white/30 px-2 align-middle text-base font-medium text-zinc-300">RC</span>}</div>
             <div className="text-zinc-400">{last.card?.setLabel} · {last.card?.sectionName} · <b className="text-white">{parLabel(last)}</b></div>
-            <div className={`text-7xl font-black tabular-nums ${TIER_TEXT[tier(last.price?.eur)]}`}>{last.price ? (last.price.basis === "triage" ? "~0 €" : fmt(last.price.eur)) : last.needsConfirm ? "à confirmer" : "…"}</div>
+            <div className={`text-7xl font-semibold tabular-nums ${TIER_TEXT[tier(last.price?.eur)]}`}>{last.price ? (last.price.basis === "triage" ? "~0 €" : fmt(last.price.eur)) : last.needsConfirm ? "à confirmer" : "…"}</div>
             <div className="text-sm text-zinc-500">{last.who} · {cfg.boxes.find((b) => b.id === last.box)?.name}{last.price && last.price.basis !== "triage" ? ` · ${last.price.sold} ventes, ${last.price.asks} annonces` : ""}</div>
           </div>
         ) : (
@@ -77,33 +77,33 @@ export default function Board() {
 
       {/* leaderboard + box */}
       <section className="flex min-h-0 flex-col gap-5">
-        <div className="rounded-3xl bg-zinc-900 p-5">
+        <div className="rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-widest text-zinc-500">Leaderboard</h2>
-            <div className="text-sm text-zinc-500">{st.count} cartes · total <b className="text-emerald-400">{fmt(st.total)}</b></div>
+            <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Classement</h2>
+            <div className="text-sm text-zinc-500">{st.count} cartes · total <b className="font-medium text-white">{fmt(st.total)}</b></div>
           </div>
           {lead.map((p, i) => (
             <div key={p.name} className="mt-4">
               <div className="flex items-baseline justify-between">
-                <div className="text-2xl font-black">{i === 0 && p.total > 0 ? "👑 " : ""}{p.name}</div>
-                <div className="text-4xl font-black tabular-nums">{fmt(p.total)}</div>
+                <div className="text-2xl font-semibold">{p.name}</div>
+                <div className="text-4xl font-semibold tabular-nums">{fmt(p.total)}</div>
               </div>
-              <div className="mt-1 h-3 overflow-hidden rounded-full bg-zinc-800"><div className={`h-full rounded-full ${i === 0 ? "bg-amber-400" : "bg-zinc-500"}`} style={{ width: `${(p.total / max) * 100}%` }} /></div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-900"><div className={`h-full rounded-full ${i === 0 ? "bg-white" : "bg-zinc-600"}`} style={{ width: `${(p.total / max) * 100}%` }} /></div>
               <div className="mt-1 text-xs text-zinc-500">{p.count} cartes{p.best && eur(p.best) > 0 ? ` · meilleure : ${p.best.card?.player} ${fmt(eur(p.best))}` : ""}</div>
             </div>
           ))}
         </div>
-        <div className="min-h-0 flex-1 rounded-3xl bg-zinc-900 p-5">
-          <h2 className="text-sm font-bold uppercase tracking-widest text-zinc-500">Par box</h2>
+        <div className="min-h-0 flex-1 rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
+          <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Par box</h2>
           {st.boxes.map((b) => (
             <div key={b.id} className="mt-4 flex items-center justify-between">
               <div>
-                <div className="text-xl font-bold">{b.name}</div>
+                <div className="text-xl font-medium">{b.name}</div>
                 <div className="text-xs text-zinc-500">{b.count} cartes{b.cost ? ` · achat ${fmt(b.cost)}` : ""}</div>
               </div>
               <div className="text-right">
-                <div className="text-3xl font-black tabular-nums">{fmt(b.total)}</div>
-                {b.roi !== null && <div className={`text-sm font-bold ${b.roi >= 0 ? "text-emerald-400" : "text-red-400"}`}>ROI {b.roi > 0 ? "+" : ""}{b.roi} %</div>}
+                <div className="text-3xl font-semibold tabular-nums">{fmt(b.total)}</div>
+                {b.roi !== null && <div className={`text-sm font-medium ${b.roi >= 0 ? "text-emerald-400" : "text-red-400"}`}>{b.roi > 0 ? "+" : ""}{b.roi} %</div>}
               </div>
             </div>
           ))}
@@ -111,27 +111,27 @@ export default function Board() {
       </section>
 
       {/* mur des hits */}
-      <section className="flex min-h-0 flex-col rounded-3xl bg-zinc-900 p-5">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-zinc-500">Mur des hits (≥ 10 €)</h2>
+      <section className="flex min-h-0 flex-col rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
+        <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Cartes à 10 € et plus</h2>
         <div className="mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-3 overflow-y-auto">
           {st.hits.map((s) => (
-            <div key={s.id} className={`rounded-2xl border-2 p-2 ${eur(s) > 50 ? "border-amber-400 bg-amber-400/10" : "border-emerald-600/50 bg-zinc-800"}`}>
-              <img src={`/api/thumb/${s.id}`} alt="" className="aspect-[5/7] w-full rounded-lg bg-zinc-800 object-cover" />
-              <div className="mt-1 truncate text-sm font-bold">{s.card?.player}</div>
+            <div key={s.id} className={`rounded-lg border p-2 ${eur(s) > 50 ? "border-amber-200/60" : "border-white/10"}`}>
+              <img src={`/api/thumb/${s.id}`} alt="" className="aspect-[5/7] w-full rounded-lg bg-zinc-900 object-cover" />
+              <div className="mt-1 truncate text-sm font-medium">{s.card?.player}</div>
               <div className="truncate text-[11px] text-zinc-400">{parLabel(s)} · {s.who}</div>
-              <div className={`text-xl font-black ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
+              <div className={`text-xl font-semibold ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
             </div>
           ))}
-          {!st.hits.length && <div className="col-span-3 py-10 text-center text-zinc-600">Pas encore de hit…</div>}
+          {!st.hits.length && <div className="col-span-3 py-10 text-center text-zinc-600">Aucune pour l&apos;instant.</div>}
         </div>
       </section>
 
       {hit && (
-        <div className="hit-overlay fixed inset-0 z-50 flex flex-col items-center justify-center bg-amber-400 text-black">
-          <div className="hit-pop text-[12vw] font-black leading-none">HIT 🔥</div>
-          <div className="mt-4 text-5xl font-black">{hit.card?.player} — {parLabel(hit)}</div>
-          <div className="mt-2 text-8xl font-black tabular-nums">{fmt(eur(hit))}</div>
-          <div className="mt-2 text-2xl font-bold">{hit.who}</div>
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 text-center">
+          <div className="text-xl font-medium uppercase tracking-[0.3em] text-amber-200">Plus de 50 €</div>
+          <div className="mt-8 text-6xl font-semibold">{hit.card?.player}</div>
+          <div className="mt-2 text-2xl text-zinc-400">{parLabel(hit)} · {hit.who}</div>
+          <div className="mt-8 text-9xl font-semibold tabular-nums text-amber-200">{fmt(eur(hit))}</div>
         </div>
       )}
     </main>

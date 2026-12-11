@@ -5,7 +5,7 @@ export function tier(v: number | null | undefined) {
   if (v == null) return "none";
   return v > 50 ? "gold" : v >= 10 ? "green" : v >= 1 ? "white" : "gray";
 }
-export const TIER_TEXT: Record<string, string> = { gold: "text-amber-300", green: "text-emerald-400", white: "text-white", gray: "text-zinc-500", none: "text-zinc-500" };
+export const TIER_TEXT: Record<string, string> = { gold: "text-amber-200", green: "text-emerald-300", white: "text-white", gray: "text-zinc-500", none: "text-zinc-500" };
 export const fmt = (v: number | null | undefined) => (v == null ? "?" : v >= 100 ? `${Math.round(v)} €` : `${v.toFixed(2).replace(".", ",")} €`);
 export const parLabel = (s: Scan) => s.parallel.name + (s.parallel.serial ? (s.parallel.serial === 1 ? " 1/1" : ` /${s.parallel.serial}`) : "");
 

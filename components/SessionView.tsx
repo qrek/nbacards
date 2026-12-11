@@ -23,18 +23,18 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between">
-        <h1 className="text-2xl font-black">Session</h1>
+        <h1 className="text-xl font-semibold">Session</h1>
         <div className="text-right">
-          <div className="text-3xl font-black tabular-nums text-emerald-400">{fmt(st.total)}</div>
-          <div className="text-xs text-zinc-400">{st.count} cartes{st.cost > 0 ? ` · ROI ${Math.round((st.total / st.cost - 1) * 100)} %` : ""}</div>
+          <div className="text-3xl font-semibold tabular-nums">{fmt(st.total)}</div>
+          <div className="text-xs text-zinc-400">{st.count} cartes{st.cost > 0 ? ` · rentabilité ${Math.round((st.total / st.cost - 1) * 100)} %` : ""}</div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         {st.people.map((p, i) => (
-          <div key={p.name} className="rounded-2xl bg-zinc-900 p-3">
-            <input defaultValue={p.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== p.name) onConfig({ ...cfg, people: cfg.people.map((x, j) => (j === i ? v : x)) }); }} className="w-full bg-transparent text-sm font-bold text-zinc-300 outline-none" />
-            <div className="text-2xl font-black tabular-nums">{fmt(p.total)}</div>
+          <div key={p.name} className="rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-3">
+            <input defaultValue={p.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== p.name) onConfig({ ...cfg, people: cfg.people.map((x, j) => (j === i ? v : x)) }); }} className="w-full bg-transparent text-sm font-medium text-zinc-300 outline-none" />
+            <div className="text-2xl font-semibold tabular-nums">{fmt(p.total)}</div>
             <div className="text-xs text-zinc-500">{p.count} cartes</div>
           </div>
         ))}
@@ -42,18 +42,18 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
 
       <div className="space-y-2">
         {st.boxes.map((b) => (
-          <div key={b.id} className="flex items-center gap-3 rounded-2xl bg-zinc-900 p-3">
+          <div key={b.id} className="flex items-center gap-3 rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-3">
             <div className="min-w-0 flex-1">
-              <div className="font-bold">{b.name}</div>
+              <div className="font-medium">{b.name}</div>
               <div className="text-xs text-zinc-500">{b.count} cartes</div>
             </div>
             <label className="text-xs text-zinc-400">
               Achat €
-              <input type="number" inputMode="decimal" defaultValue={b.cost || ""} placeholder="0" onBlur={(e) => { const v = parseFloat(e.target.value.replace(",", ".")) || 0; if (v !== b.cost) onConfig({ ...cfg, boxes: cfg.boxes.map((x) => (x.id === b.id ? { ...x, cost: v } : x)) }); }} className="ml-2 w-20 rounded-xl bg-zinc-800 p-2 text-right text-base text-white outline-none" />
+              <input type="number" inputMode="decimal" defaultValue={b.cost || ""} placeholder="0" onBlur={(e) => { const v = parseFloat(e.target.value.replace(",", ".")) || 0; if (v !== b.cost) onConfig({ ...cfg, boxes: cfg.boxes.map((x) => (x.id === b.id ? { ...x, cost: v } : x)) }); }} className="ml-2 w-20 rounded-xl bg-zinc-900 p-2 text-right text-base text-white outline-none" />
             </label>
             <div className="w-24 text-right">
-              <div className="text-xl font-black tabular-nums">{fmt(b.total)}</div>
-              {b.roi !== null && <div className={`text-xs font-bold ${b.roi >= 0 ? "text-emerald-400" : "text-red-400"}`}>ROI {b.roi > 0 ? "+" : ""}{b.roi} %</div>}
+              <div className="text-xl font-semibold tabular-nums">{fmt(b.total)}</div>
+              {b.roi !== null && <div className={`text-xs font-medium ${b.roi >= 0 ? "text-emerald-400" : "text-red-400"}`}>{b.roi > 0 ? "+" : ""}{b.roi} %</div>}
             </div>
           </div>
         ))}
@@ -61,13 +61,13 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
 
       {st.top.length > 0 && (
         <div>
-          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-zinc-400">Top 5 hits</h2>
+          <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Les 5 plus chères</h2>
           <div className="flex gap-2 overflow-x-auto">
             {st.top.map((s) => (
-              <button key={s.id} onClick={() => onPick(s.id)} className="w-28 shrink-0 rounded-2xl bg-zinc-900 p-2 text-left">
-                <img src={`/api/thumb/${s.id}`} alt="" className="mb-1 h-36 w-full rounded-lg bg-zinc-800 object-cover" />
-                <div className="truncate text-xs font-bold">{s.card?.player}</div>
-                <div className={`text-lg font-black ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
+              <button key={s.id} onClick={() => onPick(s.id)} className="w-28 shrink-0 rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-2 text-left">
+                <img src={`/api/thumb/${s.id}`} alt="" className="mb-1 h-36 w-full rounded-lg bg-zinc-900 object-cover" />
+                <div className="truncate text-xs font-medium">{s.card?.player}</div>
+                <div className={`text-lg font-semibold ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
               </button>
             ))}
           </div>
@@ -75,24 +75,24 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
       )}
 
       <div>
-        <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-zinc-400">Toutes les cartes (par valeur)</h2>
+        <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Toutes les cartes (par valeur)</h2>
         <div className="space-y-1">
           {st.sorted.map((s) => (
-            <button key={s.id} onClick={() => onPick(s.id)} className="flex w-full items-center gap-2 rounded-xl bg-zinc-900 px-3 py-2 text-left">
+            <button key={s.id} onClick={() => onPick(s.id)} className="flex w-full items-center gap-2 rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] px-3 py-2 text-left">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold">{s.card?.player ?? "Non reconnue"} {s.needsConfirm && <span className="text-amber-300">⚠</span>}</div>
+                <div className="truncate text-sm font-medium">{s.card?.player ?? "Non reconnue"} {s.needsConfirm && <span className="text-xs font-normal text-amber-200">à vérifier</span>}</div>
                 <div className="truncate text-[11px] text-zinc-500">{s.card?.sectionName} · {parLabel(s)} · {s.who} · {cfg.boxes.find((b) => b.id === s.box)?.name}</div>
               </div>
-              <div className={`font-black tabular-nums ${TIER_TEXT[tier(s.price?.eur)]}`}>{s.price ? (s.price.basis === "triage" ? "~0 €" : fmt(s.price.eur)) : "?"}</div>
+              <div className={`font-semibold tabular-nums ${TIER_TEXT[tier(s.price?.eur)]}`}>{s.price ? (s.price.basis === "triage" ? "~0 €" : fmt(s.price.eur)) : "?"}</div>
             </button>
           ))}
-          {!st.sorted.length && <div className="rounded-xl bg-zinc-900 p-4 text-center text-sm text-zinc-500">Aucune carte scannée pour l&apos;instant.</div>}
+          {!st.sorted.length && <div className="rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-4 text-center text-sm text-zinc-500">Aucune carte scannée pour l&apos;instant.</div>}
         </div>
       </div>
 
       {corrections.length > 0 && (
-        <details className="rounded-2xl bg-zinc-900 p-3 text-xs">
-          <summary className="font-bold">Corrections ({corrections.length}) — ce qui a foiré</summary>
+        <details className="rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-3 text-xs">
+          <summary className="font-medium">Corrections ({corrections.length})</summary>
           {corrections.map((c, i) => (
             <div key={i} className="mt-1 text-zinc-400">{new Date(c.ts).toLocaleTimeString("fr-FR")} · {c.s.card?.player} · {c.field} : <span className="text-red-400">{c.from}</span> → <span className="text-emerald-400">{c.to}</span></div>
           ))}
@@ -100,9 +100,9 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
       )}
 
       <div className="flex gap-2">
-        <button onClick={exportCsv} className="flex-1 rounded-2xl bg-zinc-800 p-3 font-bold">Export CSV</button>
-        <a href="/board" target="_blank" className="flex-1 rounded-2xl bg-zinc-800 p-3 text-center font-bold">Écran TV ↗</a>
-        <button onClick={() => confirm("Effacer toute la session ?") && onReset()} className="rounded-2xl bg-zinc-800 p-3 font-bold text-red-400">Reset</button>
+        <button onClick={exportCsv} className="flex-1 rounded-lg bg-zinc-900 p-3 font-medium">Export CSV</button>
+        <a href="/board" target="_blank" className="flex-1 rounded-lg bg-zinc-900 p-3 text-center font-medium">Écran TV</a>
+        <button onClick={() => confirm("Effacer toute la session ?") && onReset()} className="rounded-lg bg-zinc-900 p-3 font-medium text-red-400">Effacer</button>
       </div>
     </div>
   );
