@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const forcedSet = String(form.get("set") ?? "");
   const boxSetId = box?.setId ?? (forcedSet === "2026-27-topps-flagship" || forcedSet === "2025-26-topps-stadium-club" ? forcedSet : null);
 
-  const id = await identify(img, file.type || "image/jpeg", { boxSetId, borderColor: String(form.get("borderColor") ?? "") || null }, String(form.get("llm") ?? "") || undefined);
+  const id = await identify(img, file.type || "image/jpeg", { boxSetId, borderColor: String(form.get("borderColor") ?? "") || null }, String(form.get("llm") ?? "") || undefined, { model: String(form.get("llmModel") ?? "") || undefined, thinking: String(form.get("llmThinking") ?? "") || undefined });
   const tId = Date.now() - t0;
   // Prix tout de suite si sûr (ou triage gratuit) ; sinon on attend la confirmation pour ne pas payer un appel inutile.
   const wantPrice = id.best && form.get("noprice") !== "1" && (!id.needsConfirm || isTriageBase(id.best, id.parallel) || form.get("price") === "1");

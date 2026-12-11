@@ -1,26 +1,26 @@
 import type { EngineResult, Identification } from "../types";
 import { identifyCardsight } from "./cardsight";
 import { fuse, type FusionHint } from "./fusion";
-import { identifyLlm, llmEnabled } from "./llm";
+import { identifyLlm, llmEnabled, type LlmOpts } from "./llm";
 
-type Engine = { name: string; enabled: () => boolean; run: (img: Uint8Array, mime: string) => Promise<EngineResult> };
+type Engine = { name: string; enabled: () => boolean; run: (img: Uint8Array, mime: string, opts?: LlmOpts) => Promise<EngineResult> };
 /** Ajouter/retirer un moteur = une ligne ici (ex. Ximilar sport_id). */
 export const ENGINES: Engine[] = [
   { name: "cardsight", enabled: () => !!process.env.CARDSIGHT_API_KEY, run: identifyCardsight },
   { name: "llm", enabled: llmEnabled, run: identifyLlm },
 ];
 
-export async function identify(img: Uint8Array, mime: string, hint: FusionHint, mode?: string): Promise<Identification> {
+export async function identify(img: Uint8Array, mime: string, hint: FusionHint, mode?: string, opts?: LlmOpts): Promise<Identification> {
   const t0 = Date.now();
   const active = ENGINES.filter((e) => e.enabled());
   // LLM_MODE=fallback (défaut) : le LLM n'est appelé que si le 1er moteur doute -> coût minimal. LLM_MODE=always : toujours en parallèle.
   const always = (mode || process.env.LLM_MODE) === "always";
   const first = active.filter((e) => always || e.name !== "llm");
-  const results = await Promise.all(first.map((e) => e.run(img, mime)));
+  const results = await Promise.all(first.map((e) => e.run(img, mime, opts)));
   let id = fuse(results, hint);
   const llm = active.find((e) => e.name === "llm");
   if (!always && llm && id.needsConfirm) {
-    results.push(await llm.run(img, mime));
+    results.push(await llm.run(img, mime, opts));
     id = fuse(results, hint);
   }
   id.ms = Date.now() - t0;

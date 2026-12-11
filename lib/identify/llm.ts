@@ -17,7 +17,7 @@ function systemPrompt() {
     parts.push(`\n## ${s.year} ${s.name}`);
     for (const sec of s.sections.filter((x) => x.inMega)) {
       const pars = parallelOptions(id as SetId, sec.id).slice(1).map((p) => p.name + (p.serial ? ` /${p.serial}` : "")).join(", ");
-      const players = sec.type === "base" || sec.cards.length <= 110 ? sec.cards.map((c) => c.player + (c.rc ? " (RC)" : "")).join("; ") : "";
+      const players = sec.type === "base" ? sec.cards.map((c) => c.player + (c.rc ? " (RC)" : "")).join("; ") : "";
       parts.push(`### ${sec.name} [${sec.type}] — parallèles Mega: ${pars || "aucun"}\n${players}`);
     }
   }
@@ -48,10 +48,10 @@ function parseJson(text: string): Raw {
   return JSON.parse(m[0]);
 }
 
-const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"].filter(Boolean) as string[])];
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"].filter(Boolean) as string[])];
 let geminiGood: string | null = null; // dernier modèle qui a répondu
 
-async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number): Promise<Raw> {
+async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number, thinking?: string): Promise<Raw> {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": key, "content-type": "application/json" },
@@ -59,7 +59,7 @@ async function geminiCall(model: string, image: Uint8Array, mime: string, key: s
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt() }] },
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { text: "Identifie cette carte. JSON uniquement." }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 1500 },
+      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 1500, ...(thinking && thinking !== "default" ? { thinkingConfig: { thinkingLevel: thinking } } : {}) },
     }),
   });
   if (!r.ok) throw new Error(`Gemini ${model} HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
@@ -68,14 +68,25 @@ async function geminiCall(model: string, image: Uint8Array, mime: string, key: s
 }
 
 /** Essaie les modèles dans l'ordre (surcharge 503 / quota 429 / modèle inconnu 404 => suivant). */
-async function gemini(image: Uint8Array, mime: string, key: string): Promise<Raw> {
-  const order = geminiGood ? [geminiGood, ...GEMINI_MODELS().filter((m) => m !== geminiGood)] : GEMINI_MODELS();
+export type LlmOpts = { model?: string; thinking?: string };
+async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpts = {}): Promise<Raw> {
+  const base = opts.model ? [opts.model] : GEMINI_MODELS();
+  const order = geminiGood && !opts.model ? [geminiGood, ...base.filter((m) => m !== geminiGood)] : base;
+  const thinking = opts.thinking ?? process.env.GEMINI_THINKING ?? "minimal";
   const errors: string[] = [];
   const t0 = Date.now();
   for (const m of order) {
     if (Date.now() - t0 > 9000) break;
     try {
-      const out = await geminiCall(m, image, mime, key, 7000);
+      let out: Raw;
+      try {
+        out = await geminiCall(m, image, mime, key, 7000, noThinking.has(m) ? undefined : thinking);
+      } catch (e) {
+        // certains modèles refusent le réglage de réflexion : on réessaie sans
+        if (!/HTTP 400/.test(String(e)) || noThinking.has(m)) throw e;
+        noThinking.add(m);
+        out = await geminiCall(m, image, mime, key, 7000);
+      }
       geminiGood = m;
       return out;
     } catch (e) {
@@ -85,6 +96,7 @@ async function gemini(image: Uint8Array, mime: string, key: string): Promise<Raw
   }
   throw new Error(errors.join(" | "));
 }
+const noThinking = new Set<string>();
 
 async function anthropic(image: Uint8Array, mime: string, key: string): Promise<Raw> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -103,11 +115,11 @@ async function anthropic(image: Uint8Array, mime: string, key: string): Promise<
   return parseJson((j.content ?? []).map((c) => c.text ?? "").join(""));
 }
 
-export async function identifyLlm(image: Uint8Array, mime: string): Promise<EngineResult> {
+export async function identifyLlm(image: Uint8Array, mime: string, opts: LlmOpts = {}): Promise<EngineResult> {
   const t0 = Date.now();
   try {
     const g = process.env.GEMINI_API_KEY, a = process.env.ANTHROPIC_API_KEY;
-    if (g) return toResult(await gemini(image, mime, g), t0);
+    if (g) return toResult(await gemini(image, mime, g, opts), t0);
     if (a) return toResult(await anthropic(image, mime, a), t0);
     return { engine: "llm", ok: false, ms: 0, error: "désactivé (pas de clé)", candidates: [] };
   } catch (e) {

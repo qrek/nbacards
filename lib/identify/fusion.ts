@@ -114,6 +114,13 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
     }
   }
 
+  // Le nom imprimé lu par le LLM (présent tel quel dans la checklist) prime sur la reco visuelle en cas de désaccord.
+  const llmNames = new Set<string>();
+  for (const m of merged.values()) if (m.inChecklist && m.engines.some((e) => e.startsWith("llm"))) llmNames.add(norm(m.player));
+  if (llmNames.size)
+    for (const m of merged.values())
+      if (!llmNames.has(norm(m.player))) for (const k of Object.keys(m.perEngine)) m.perEngine[k] *= 0.6;
+
   const candidates: CardCandidate[] = [...merged.values()]
     .map(({ perEngine, ...c }) => {
       const vals = Object.entries(perEngine);
@@ -131,7 +138,7 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
   const denom = serialRaw ? parseInt(serialRaw.split("/")[1].replace(/\D/g, ""), 10) : null;
   const seenColor = tops.map((t) => t.c.borderColor).find(Boolean) ?? hint.borderColor ?? null;
   const seenFinish = tops.map((t) => t.c.finish).find(Boolean) ?? null;
-  const guesses = tops.flatMap((t) => (t.c.parallelGuesses ?? []).map((g) => ({ ...g, engine: t.engine }))).sort((a, b) => b.confidence - a.confidence);
+  const guesses = tops.flatMap((t) => (t.c.parallelGuesses ?? []).map((g) => ({ ...g, engine: t.engine }))).sort((a, b) => Number(b.engine.startsWith("llm")) - Number(a.engine.startsWith("llm")) || b.confidence - a.confidence);
 
   let options: ParallelOption[] = [BASE_OPTION];
   let parallel = BASE_OPTION;
