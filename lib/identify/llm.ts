@@ -79,27 +79,42 @@ async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpt
   const order = geminiGood && !opts.model ? [geminiGood, ...base.filter((m) => m !== geminiGood)] : base;
   const thinking = opts.thinking ?? process.env.GEMINI_THINKING ?? "minimal";
   const errors: string[] = [];
-  const t0 = Date.now();
-  for (const m of order) {
-    if (Date.now() - t0 > 6000) break;
+  const one = async (m: string): Promise<Raw> => {
     try {
-      let out: Raw;
-      try {
-        out = await geminiCall(m, image, mime, key, 4000, noThinking.has(m) ? undefined : thinking, opts.setId);
-      } catch (e) {
-        // certains modèles refusent le réglage de réflexion : on réessaie sans
-        if (!/HTTP 400/.test(String(e)) || noThinking.has(m)) throw e;
-        noThinking.add(m);
-        out = await geminiCall(m, image, mime, key, 4000, undefined, opts.setId);
-      }
-      geminiGood = m;
-      return out;
+      return await geminiCall(m, image, mime, key, 4000, noThinking.has(m) ? undefined : thinking, opts.setId);
     } catch (e) {
-      errors.push(String(e).slice(0, 200));
-      if (geminiGood === m) geminiGood = null;
+      // certains modèles refusent le réglage de réflexion : on réessaie sans
+      if (!/HTTP 400/.test(String(e)) || noThinking.has(m)) throw e;
+      noThinking.add(m);
+      return await geminiCall(m, image, mime, key, 4000, undefined, opts.setId);
     }
-  }
-  throw new Error(errors.join(" | "));
+  };
+  // Course à relais : si un modèle échoue ou traîne plus de 1,3 s, le suivant part en parallèle.
+  // Le premier qui répond gagne ; on abandonne au bout de 4,5 s (l'autre moteur suffit alors).
+  return new Promise<Raw>((resolve, reject) => {
+    let i = 0, pending = 0, done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(deadline); fn(); };
+    const deadline = setTimeout(() => finish(() => reject(new Error(["délai 4,5 s dépassé", ...errors].join(" | ")))), 4500);
+    const launch = () => {
+      clearTimeout(timer);
+      if (done || i >= order.length) return;
+      const m = order[i++];
+      pending++;
+      one(m).then(
+        (out) => finish(() => { geminiGood = m; resolve(out); }),
+        (e) => {
+          pending--;
+          errors.push(String(e).slice(0, 160));
+          if (geminiGood === m) geminiGood = null;
+          if (i < order.length) launch();
+          else if (!pending) finish(() => reject(new Error(errors.join(" | "))));
+        },
+      );
+      if (i < order.length) timer = setTimeout(launch, 1300);
+    };
+    launch();
+  });
 }
 const noThinking = new Set<string>();
 

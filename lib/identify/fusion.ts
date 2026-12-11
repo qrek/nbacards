@@ -170,6 +170,7 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
         for (const g of gs) if ((opt = matchOption(options, g.name))) break;
         return { llm: t.engine.startsWith("llm"), said: gs.length > 0, opt, conf: gs[0]?.confidence ?? 0 };
       });
+      const llmDown = results.some((r) => r.engine.startsWith("llm") && !r.candidates?.length);
       const llm = per.find((x) => x.llm);
       const vis = per.find((x) => !x.llm);
       const llmOpt = llm?.said ? llm.opt : null; // null = pas d'avis exploitable
@@ -184,7 +185,7 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
         if (llmOpt) [parallel, pConf] = [llmOpt, llmOpt === options[0] ? 0.82 : 0.7];
       } else if (vis) {
         if (vis.said && vis.opt && vis.opt !== options[0]) [parallel, pConf] = [vis.opt, Math.min(0.7, vis.conf)]; // un seul moteur qui annonce un parallèle = à confirmer
-        else pConf = vis.said ? 0.55 : 0.85;
+        else pConf = vis.said ? 0.55 : llmDown ? 0.75 : 0.85; // LLM en panne : on ne valide pas un parallèle à l'aveugle
       }
       if (parallel === options[0] && pConf < 0.8 && seenColor) {
         const byColor = options.slice(1).filter((o) => colorMatches(o.color, seenColor));
