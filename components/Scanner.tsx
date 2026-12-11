@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { beep, cropRect, detectQuad, haptic, loadCv, sigDiff, signature, thumbOf, toJpeg, unlockAudio, warpCard, type Quad } from "@/lib/client/capture";
-import { computeStats, eur, fmt, parLabel, tier, TIER_TEXT } from "@/lib/stats";
+import { computeStats, eur, fmt, isHit, parLabel, rarity, TIER_TEXT } from "@/lib/stats";
 import type { ParallelOption, Scan, SessionConfig } from "@/lib/types";
 import SessionView from "./SessionView";
 
@@ -302,13 +302,13 @@ export default function Scanner() {
   useEffect(() => {
     for (const it of list) {
       const s = it.scan;
-      if (!s || !s.price || announced.current.has(s.id + s.updatedAt)) continue;
+      if (!s || s.needsConfirm || announced.current.has(s.id + s.updatedAt)) continue;
       const first = !announced.current.has(s.id);
       announced.current.add(s.id + s.updatedAt);
       announced.current.add(s.id);
       if (Date.now() - s.updatedAt > 15000) continue;
       const v = eur(s);
-      if (v > 50) {
+      if (isHit(s)) {
         setHit(s);
         beep([880, 1320], 0.1);
         haptic([60, 50, 120]);
@@ -372,7 +372,8 @@ export default function Scanner() {
   const showConfirm = !!curScan && (curScan.needsConfirm || expand);
   pauseRef.current = showConfirm && tab === "scan";
   const g = quadView;
-  const t = curScan ? tier(curScan.price?.eur) : "none";
+  const rar = curScan?.card ? rarity(curScan) : null;
+  const t = rar?.tier ?? "none";
 
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-black text-white" onPointerDown={unlockAudio}>
@@ -430,15 +431,15 @@ export default function Scanner() {
                   <div className="text-sm text-zinc-300">Carte non reconnue. Cherche le joueur ci-dessous.</div>
                 )}
               </div>
-              {curScan && (
-                <div className="text-right">
-                  <div className={`text-2xl font-semibold tabular-nums ${cur.status === "pending" ? "opacity-50" : ""} ${TIER_TEXT[t]}`}>{curScan.price ? (curScan.price.basis === "triage" ? "~0 €" : fmt(curScan.price.eur)) : "…"}</div>
+              {curScan && rar && (
+                <div className="shrink-0 text-right">
+                  <div className={`text-xl font-semibold tabular-nums ${cur.status === "pending" ? "opacity-50" : ""} ${TIER_TEXT[t]}`}>{rar.label}</div>
+                  <div className="text-[11px] text-zinc-500">{rar.boxes > 0 ? rar.detail : rar.boxes === 0 ? "dans chaque paquet" : "non publiée"}</div>
                   {curScan.price && curScan.price.basis !== "triage" && (
-                    <div className={`text-[11px] ${curScan.price.reliability === "high" ? "text-emerald-400" : curScan.price.reliability === "medium" ? "text-zinc-300" : "text-zinc-500"}`}>
-                      {curScan.price.usd != null ? `$${curScan.price.usd} · ` : ""}{curScan.price.sold} vente{curScan.price.sold > 1 ? "s" : ""}{curScan.price.asks ? ` · ${curScan.price.asks} annonces` : ""}
+                    <div className="mt-0.5 text-[11px] text-zinc-400">
+                      {fmt(curScan.price.eur)} · {curScan.price.sold} vente{curScan.price.sold > 1 ? "s" : ""}{curScan.price.asks ? `, ${curScan.price.asks} annonces` : ""}
                     </div>
                   )}
-                  {curScan.price?.basis === "triage" && <div className="text-[11px] text-zinc-500">base</div>}
                 </div>
               )}
             </div>
@@ -491,11 +492,12 @@ export default function Scanner() {
         {tab === "scan" && list.length > 1 && !showConfirm && (
           <div className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1">
             {list.slice(0, 30).map((it) => {
-              const tt = tier(it.scan?.price?.eur);
+              const rr = it.scan?.card ? rarity(it.scan) : null;
+              const tt = rr?.tier ?? "none";
               return (
                 <button key={it.id} onClick={() => { setFocus(it.id); setExpand(false); }} className={`relative shrink-0 overflow-hidden rounded-md border ${it.id === cur?.id ? "border-white" : it.scan?.needsConfirm ? "border-amber-200/70" : "border-white/10"}`}>
                   <img src={it.thumb ?? `/api/thumb/${it.id}`} alt="" className="h-14 w-10 bg-zinc-800 object-cover" />
-                  <span className={`absolute inset-x-0 bottom-0 bg-black/75 text-center text-[9px] font-medium ${TIER_TEXT[tt]}`}>{it.status === "pending" && !it.scan ? "…" : it.scan?.price ? (it.scan.price.basis === "triage" ? "0" : fmt(it.scan.price.eur).replace(" €", "€")) : "?"}</span>
+                  <span className={`absolute inset-x-0 bottom-0 bg-black/75 text-center text-[9px] font-medium ${TIER_TEXT[tt]}`}>{it.status === "pending" && !it.scan ? "…" : rr ? rr.short : "?"}</span>
                 </button>
               );
             })}
@@ -521,10 +523,11 @@ export default function Scanner() {
       {pauseRef.current && auto && <div className="pointer-events-none absolute inset-x-0 top-[26%] text-center text-xs text-zinc-300">Scan automatique en pause : vérifie la carte ci-dessous</div>}
       {hit && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/95 px-8 text-center" onClick={() => setHit(null)}>
-          <div className="text-xs font-medium uppercase tracking-[0.3em] text-amber-200">Plus de 50 €</div>
+          <div className="text-xs font-medium uppercase tracking-[0.3em] text-amber-200">Carte rare</div>
           <div className="mt-5 text-3xl font-semibold">{hit.card?.player}</div>
           <div className="mt-1 text-base text-zinc-400">{parLabel(hit)}</div>
-          <div className="mt-6 text-6xl font-semibold tabular-nums text-amber-200">{fmt(eur(hit))}</div>
+          <div className="mt-6 text-5xl font-semibold tabular-nums text-amber-200">{rarity(hit).boxes > 0 ? rarity(hit).label : fmt(eur(hit))}</div>
+          <div className="mt-2 text-sm text-zinc-400">{rarity(hit).boxes > 0 ? rarity(hit).detail : ""}{hit.price && hit.price.basis !== "triage" ? ` · ${fmt(hit.price.eur)}` : ""}</div>
         </div>
       )}
     </div>

@@ -1,13 +1,13 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { computeStats, eur, fmt, parLabel, tier, TIER_TEXT } from "@/lib/stats";
+import { computeStats, eur, fmt, parLabel, rarity, TIER_TEXT } from "@/lib/stats";
 import type { Scan, SessionConfig } from "@/lib/types";
 
 export function toCsv(scans: Scan[], cfg: SessionConfig) {
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = [["heure", "box", "joueur", "set", "section", "numero", "RC", "parallele", "prix_eur", "prix_usd", "ventes", "annonces", "fiabilite", "corrections"]];
+  const rows = [["heure", "box", "joueur", "set", "section", "numero", "RC", "parallele", "rarete_mega_box", "prix_eur", "prix_usd", "ventes", "annonces", "fiabilite", "corrections"]];
   for (const s of [...scans].sort((a, b) => a.ts - b.ts))
-    rows.push([new Date(s.ts).toLocaleTimeString("fr-FR"), cfg.boxes.find((b) => b.id === s.box)?.name ?? s.box, s.card?.player ?? "", s.card?.setLabel ?? "", s.card?.sectionName ?? "", s.card?.number ?? "", s.card?.rc ? "RC" : "", parLabel(s), String(s.price?.eur ?? ""), String(s.price?.usd ?? ""), String(s.price?.sold ?? ""), String(s.price?.asks ?? ""), s.price?.reliability ?? "", s.corrections.map((c) => `${c.field}: ${c.from} -> ${c.to}`).join(" ; ")]);
+    rows.push([new Date(s.ts).toLocaleTimeString("fr-FR"), cfg.boxes.find((b) => b.id === s.box)?.name ?? s.box, s.card?.player ?? "", s.card?.setLabel ?? "", s.card?.sectionName ?? "", s.card?.number ?? "", s.card?.rc ? "RC" : "", parLabel(s), s.card ? rarity(s).label : "", String(s.price?.eur ?? ""), String(s.price?.usd ?? ""), String(s.price?.sold ?? ""), String(s.price?.asks ?? ""), s.price?.reliability ?? "", s.corrections.map((c) => `${c.field}: ${c.from} -> ${c.to}`).join(" ; ")]);
   return rows.map((r) => r.map(esc).join(";")).join("\n");
 }
 
@@ -51,13 +51,14 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
 
       {st.top.length > 0 && (
         <div>
-          <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Les 5 plus chères</h2>
+          <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Les 5 plus rares</h2>
           <div className="flex gap-2 overflow-x-auto">
             {st.top.map((s) => (
               <button key={s.id} onClick={() => onPick(s.id)} className="w-28 shrink-0 rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-2 text-left">
                 <img src={`/api/thumb/${s.id}`} alt="" className="mb-1 h-36 w-full rounded-lg bg-zinc-900 object-cover" />
                 <div className="truncate text-xs font-medium">{s.card?.player}</div>
-                <div className={`text-lg font-semibold ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
+                <div className={`text-sm font-semibold ${TIER_TEXT[rarity(s).tier]}`}>{rarity(s).label}</div>
+                <div className="text-[11px] text-zinc-500">{eur(s) > 0 ? fmt(eur(s)) : ""}</div>
               </button>
             ))}
           </div>
@@ -65,7 +66,7 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
       )}
 
       <div>
-        <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Toutes les cartes (par valeur)</h2>
+        <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-zinc-400">Toutes les cartes (les plus rares d&apos;abord)</h2>
         <div className="space-y-1">
           {st.sorted.map((s) => (
             <button key={s.id} onClick={() => onPick(s.id)} className="flex w-full items-center gap-2 rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] px-3 py-2 text-left">
@@ -73,7 +74,10 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
                 <div className="truncate text-sm font-medium">{s.card?.player ?? "Non reconnue"} {s.needsConfirm && <span className="text-xs font-normal text-amber-200">à vérifier</span>}</div>
                 <div className="truncate text-[11px] text-zinc-500">{s.card?.sectionName} · {parLabel(s)} · {cfg.boxes.find((b) => b.id === s.box)?.name}</div>
               </div>
-              <div className={`font-semibold tabular-nums ${TIER_TEXT[tier(s.price?.eur)]}`}>{s.price ? (s.price.basis === "triage" ? "~0 €" : fmt(s.price.eur)) : "?"}</div>
+              <div className="shrink-0 text-right">
+                <div className={`text-sm font-semibold tabular-nums ${TIER_TEXT[rarity(s).tier]}`}>{s.card ? rarity(s).label : "?"}</div>
+                {s.price && s.price.basis !== "triage" && <div className="text-[11px] tabular-nums text-zinc-500">{fmt(s.price.eur)}</div>}
+              </div>
             </button>
           ))}
           {!st.sorted.length && <div className="rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-4 text-center text-sm text-zinc-500">Aucune carte scannée pour l&apos;instant.</div>}

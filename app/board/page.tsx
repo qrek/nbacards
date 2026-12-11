@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import { computeStats, eur, fmt, parLabel, tier, TIER_TEXT } from "@/lib/stats";
+import { computeStats, eur, fmt, isHit, parLabel, rarity, TIER_TEXT } from "@/lib/stats";
 import type { Scan, SessionConfig } from "@/lib/types";
 
 export default function Board() {
@@ -27,7 +27,7 @@ export default function Board() {
           since.current = Math.max(...j.scans.map((s) => s.updatedAt));
           setScans((p) => ({ ...p, ...Object.fromEntries(j.scans.map((s) => [s.id, s])) }));
           for (const s of j.scans)
-            if (eur(s) > 50 && !seenHits.current.has(s.id)) {
+            if (!s.needsConfirm && isHit(s) && !seenHits.current.has(s.id)) {
               seenHits.current.add(s.id);
               if (!first.current) {
                 setHit(s);
@@ -65,8 +65,9 @@ export default function Board() {
             <img key={last.id} src={`/api/thumb/${last.id}`} alt="" className="max-h-[48vh] rounded-lg shadow-2xl" />
             <div className="text-4xl font-semibold leading-tight">{last.card?.player ?? "Non reconnue"}{last.card?.rc && <span className="ml-2 rounded border border-white/30 px-2 align-middle text-base font-medium text-zinc-300">RC</span>}</div>
             <div className="text-zinc-400">{last.card?.setLabel} · {last.card?.sectionName} · <b className="text-white">{parLabel(last)}</b></div>
-            <div className={`text-7xl font-semibold tabular-nums ${TIER_TEXT[tier(last.price?.eur)]}`}>{last.price ? (last.price.basis === "triage" ? "~0 €" : fmt(last.price.eur)) : last.needsConfirm ? "à confirmer" : "…"}</div>
-            <div className="text-sm text-zinc-500">{cfg.boxes.find((b) => b.id === last.box)?.name}{last.price && last.price.basis !== "triage" ? ` · ${last.price.sold} ventes, ${last.price.asks} annonces` : ""}</div>
+            <div className={`text-6xl font-semibold tabular-nums ${TIER_TEXT[last.card ? rarity(last).tier : "none"]}`}>{last.needsConfirm ? "à vérifier" : last.card ? rarity(last).label : "?"}</div>
+            {last.card && !last.needsConfirm && rarity(last).boxes > 0 && <div className="text-zinc-400">{rarity(last).detail}</div>}
+            <div className="text-sm text-zinc-500">{cfg.boxes.find((b) => b.id === last.box)?.name}{last.price && last.price.basis !== "triage" ? ` · ${fmt(last.price.eur)} (${last.price.sold} ventes, ${last.price.asks} annonces)` : ""}</div>
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-2xl text-zinc-600">En attente du premier scan…</div>
@@ -99,14 +100,15 @@ export default function Board() {
 
       {/* mur des hits */}
       <section className="flex min-h-0 flex-col rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
-        <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Cartes à 10 € et plus</h2>
+        <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Les plus rares (moins d&apos;une par box)</h2>
         <div className="mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-3 overflow-y-auto">
           {st.hits.map((s) => (
-            <div key={s.id} className={`rounded-lg border p-2 ${eur(s) > 50 ? "border-amber-200/60" : "border-white/10"}`}>
+            <div key={s.id} className={`rounded-lg border p-2 ${isHit(s) ? "border-amber-200/60" : "border-white/10"}`}>
               <img src={`/api/thumb/${s.id}`} alt="" className="aspect-[5/7] w-full rounded-lg bg-zinc-900 object-cover" />
               <div className="mt-1 truncate text-sm font-medium">{s.card?.player}</div>
               <div className="truncate text-[11px] text-zinc-400">{parLabel(s)}</div>
-              <div className={`text-xl font-semibold ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
+              <div className={`text-base font-semibold ${TIER_TEXT[rarity(s).tier]}`}>{rarity(s).label}</div>
+              {eur(s) > 0 && <div className="text-[11px] text-zinc-500">{fmt(eur(s))}</div>}
             </div>
           ))}
           {!st.hits.length && <div className="col-span-3 py-10 text-center text-zinc-600">Aucune pour l&apos;instant.</div>}
@@ -115,10 +117,10 @@ export default function Board() {
 
       {hit && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 text-center">
-          <div className="text-xl font-medium uppercase tracking-[0.3em] text-amber-200">Plus de 50 €</div>
+          <div className="text-xl font-medium uppercase tracking-[0.3em] text-amber-200">Carte rare</div>
           <div className="mt-8 text-6xl font-semibold">{hit.card?.player}</div>
           <div className="mt-2 text-2xl text-zinc-400">{parLabel(hit)}</div>
-          <div className="mt-8 text-9xl font-semibold tabular-nums text-amber-200">{fmt(eur(hit))}</div>
+          <div className="mt-8 text-8xl font-semibold tabular-nums text-amber-200">{rarity(hit).boxes > 0 ? rarity(hit).label : fmt(eur(hit))}</div>
         </div>
       )}
     </main>

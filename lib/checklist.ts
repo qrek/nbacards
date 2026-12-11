@@ -114,8 +114,9 @@ export const BASE_OPTION: ParallelOption = { name: "Base", serial: null, color: 
 /** Parallèles possibles d'une section ; megaOnly = seulement ceux trouvables en Mega Box. */
 export function parallelOptions(setId: SetId, sectionId: string, megaOnly = true): ParallelOption[] {
   const sec = getSection(setId, sectionId);
-  const out: ParallelOption[] = [BASE_OPTION];
-  if (!sec) return out;
+  if (!sec) return [BASE_OPTION];
+  // la version « Base » d'un insert porte la rareté de l'insert lui-même
+  const out: ParallelOption[] = [{ ...BASE_OPTION, megaOdds: sec.megaOdds ?? null }];
   const seen = new Set<string>();
   for (const p of sec.parallels) {
     if (megaOnly && !p.inMega) continue;
