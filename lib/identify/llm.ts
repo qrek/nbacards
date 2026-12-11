@@ -1,0 +1,95 @@
+import { SETS, SET_IDS, parallelOptions } from "../checklist";
+import type { EngineResult, SetId } from "../types";
+
+/** Moteur vision LLM — OPTIONNEL : actif si GEMINI_API_KEY (offre gratuite Google) ou ANTHROPIC_API_KEY est définie. */
+export const llmEnabled = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
+
+let systemCache: string | null = null;
+function systemPrompt() {
+  if (systemCache) return systemCache;
+  const parts: string[] = [
+    "Tu identifies UNE carte NBA photographiée, sortie d'une Mega Box d'un de ces 2 sets. Lis le texte imprimé (nom du joueur, logo du set, numérotation dorée type 12/99) et décris la couleur/texture de la bordure.",
+    'Réponds UNIQUEMENT en JSON strict : {"player":string,"set":string,"subset":string,"card_number":string|null,"parallel_guess":string,"border_color":string,"finish":string,"serial_number":string|null,"is_rookie":boolean,"is_auto":boolean,"is_relic":boolean,"confidence":number}',
+    '"subset" doit être un nom de section ci-dessous ("Base" si carte de base). "parallel_guess" doit être "Base" ou un parallèle listé pour cette section. "finish" ∈ holo|foil|chrome|wood|matte|rainbow|autre.',
+  ];
+  for (const id of SET_IDS) {
+    const s = SETS[id];
+    parts.push(`\n## ${s.year} ${s.name}`);
+    for (const sec of s.sections.filter((x) => x.inMega)) {
+      const pars = parallelOptions(id as SetId, sec.id).slice(1).map((p) => p.name + (p.serial ? ` /${p.serial}` : "")).join(", ");
+      const players = sec.type === "base" || sec.cards.length <= 110 ? sec.cards.map((c) => c.player + (c.rc ? " (RC)" : "")).join("; ") : "";
+      parts.push(`### ${sec.name} [${sec.type}] — parallèles Mega: ${pars || "aucun"}\n${players}`);
+    }
+  }
+  return (systemCache = parts.join("\n"));
+}
+
+type Raw = Record<string, unknown>;
+function toResult(o: Raw, t0: number): EngineResult {
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  return {
+    engine: "llm",
+    ok: true,
+    ms: Date.now() - t0,
+    candidates: [
+      {
+        player: str(o.player), set: str(o.set), subset: str(o.subset), cardNumber: str(o.card_number),
+        parallelGuesses: o.parallel_guess ? [{ name: String(o.parallel_guess), confidence: 0.75 }] : [],
+        borderColor: str(o.border_color), finish: str(o.finish), serial: str(o.serial_number),
+        isRookie: !!o.is_rookie, isAuto: !!o.is_auto, isRelic: !!o.is_relic,
+        confidence: Math.max(0, Math.min(1, Number(o.confidence) || 0.6)),
+      },
+    ],
+  };
+}
+function parseJson(text: string): Raw {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("JSON introuvable");
+  return JSON.parse(m[0]);
+}
+
+async function gemini(image: Uint8Array, mime: string, key: string): Promise<Raw> {
+  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "x-goog-api-key": key, "content-type": "application/json" },
+    signal: AbortSignal.timeout(9000),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt() }] },
+      contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { text: "Identifie cette carte. JSON uniquement." }] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
+    }),
+  });
+  if (!r.ok) throw new Error(`Gemini HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+  const j = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  return parseJson((j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join(""));
+}
+
+async function anthropic(image: Uint8Array, mime: string, key: string): Promise<Raw> {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    signal: AbortSignal.timeout(9000),
+    body: JSON.stringify({
+      model: process.env.LLM_MODEL || "claude-haiku-5-5",
+      max_tokens: 300,
+      system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { type: "text", text: "Identifie cette carte. JSON uniquement." }] }],
+    }),
+  });
+  if (!r.ok) throw new Error(`Anthropic HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+  const j = (await r.json()) as { content?: { text?: string }[] };
+  return parseJson((j.content ?? []).map((c) => c.text ?? "").join(""));
+}
+
+export async function identifyLlm(image: Uint8Array, mime: string): Promise<EngineResult> {
+  const t0 = Date.now();
+  try {
+    const g = process.env.GEMINI_API_KEY, a = process.env.ANTHROPIC_API_KEY;
+    if (g) return toResult(await gemini(image, mime, g), t0);
+    if (a) return toResult(await anthropic(image, mime, a), t0);
+    return { engine: "llm", ok: false, ms: 0, error: "désactivé (pas de clé)", candidates: [] };
+  } catch (e) {
+    return { engine: "llm", ok: false, ms: Date.now() - t0, error: String(e), candidates: [] };
+  }
+}
