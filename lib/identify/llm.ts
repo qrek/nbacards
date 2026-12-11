@@ -48,7 +48,8 @@ function parseJson(text: string): Raw {
   return JSON.parse(m[0]);
 }
 
-const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"].filter(Boolean) as string[])];
+// ordre = du plus rapide au plus costaud ; quotas gratuits séparés par modèle, donc un 429 bascule sur le suivant
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"].filter(Boolean) as string[])];
 let geminiGood: string | null = null; // dernier modèle qui a répondu
 
 async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number, thinking?: string): Promise<Raw> {
@@ -76,16 +77,16 @@ async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpt
   const errors: string[] = [];
   const t0 = Date.now();
   for (const m of order) {
-    if (Date.now() - t0 > 9000) break;
+    if (Date.now() - t0 > 6000) break;
     try {
       let out: Raw;
       try {
-        out = await geminiCall(m, image, mime, key, 7000, noThinking.has(m) ? undefined : thinking);
+        out = await geminiCall(m, image, mime, key, 4000, noThinking.has(m) ? undefined : thinking);
       } catch (e) {
         // certains modèles refusent le réglage de réflexion : on réessaie sans
         if (!/HTTP 400/.test(String(e)) || noThinking.has(m)) throw e;
         noThinking.add(m);
-        out = await geminiCall(m, image, mime, key, 7000);
+        out = await geminiCall(m, image, mime, key, 4000);
       }
       geminiGood = m;
       return out;

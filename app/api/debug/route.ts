@@ -14,5 +14,5 @@ export async function GET(req: Request) {
       geminiModels = String(e);
     }
   }
-  return Response.json({ store: storeKind, cardsight: !!process.env.CARDSIGHT_API_KEY, gemini: !!process.env.GEMINI_API_KEY, anthropic: !!process.env.ANTHROPIC_API_KEY, llmMode: process.env.LLM_MODE ?? "fallback", geminiModels });
+  return Response.json({ store: storeKind, cardsight: !!process.env.CARDSIGHT_API_KEY, gemini: !!process.env.GEMINI_API_KEY, anthropic: !!process.env.ANTHROPIC_API_KEY, llmMode: process.env.LLM_MODE ?? "always", geminiModels });
 }
