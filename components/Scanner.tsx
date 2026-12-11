@@ -391,9 +391,7 @@ export default function Scanner() {
       {/* barre du haut : qui ouvre / quelle box */}
       <div className="absolute inset-x-0 top-0 space-y-2 bg-gradient-to-b from-black/80 to-transparent px-3 pb-6 pt-[max(env(safe-area-inset-top),10px)]">
         <div className="flex gap-2">
-          {cfg?.people.map((p) => (
-            <button key={p} onClick={() => setWho(p)} className={`flex-1 truncate rounded-md px-3 py-2.5 text-sm font-medium ${who === p ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>{p}</button>
-          ))}
+          <div className="flex-1" />
           {torchOk && <button onClick={toggleTorch} className={`rounded-md px-3 py-2.5 text-sm font-medium ${torch ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>Lampe</button>}
           <button onClick={() => setAuto(!auto)} className={`rounded-md px-3 py-2.5 text-sm font-medium ${auto ? "bg-white text-black" : "bg-black/50 text-zinc-300 ring-1 ring-white/15"}`}>{auto ? (cvState === "ready" ? "Auto" : cvState === "failed" ? "Auto indispo." : "Auto…") : "Manuel"}</button>
         </div>

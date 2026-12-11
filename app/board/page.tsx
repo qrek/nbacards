@@ -55,8 +55,6 @@ export default function Board() {
   const all = Object.values(scans).sort((a, b) => b.ts - a.ts);
   const st = computeStats(all, cfg);
   const last = all[0];
-  const lead = [...st.people].sort((a, b) => b.total - a.total);
-  const max = Math.max(1, ...lead.map((p) => p.total));
   return (
     <main className="grid h-dvh grid-cols-[1.1fr_1fr_1.2fr] gap-5 overflow-hidden bg-zinc-950 p-5 text-white">
       {/* dernier scan */}
@@ -68,7 +66,7 @@ export default function Board() {
             <div className="text-4xl font-semibold leading-tight">{last.card?.player ?? "Non reconnue"}{last.card?.rc && <span className="ml-2 rounded border border-white/30 px-2 align-middle text-base font-medium text-zinc-300">RC</span>}</div>
             <div className="text-zinc-400">{last.card?.setLabel} · {last.card?.sectionName} · <b className="text-white">{parLabel(last)}</b></div>
             <div className={`text-7xl font-semibold tabular-nums ${TIER_TEXT[tier(last.price?.eur)]}`}>{last.price ? (last.price.basis === "triage" ? "~0 €" : fmt(last.price.eur)) : last.needsConfirm ? "à confirmer" : "…"}</div>
-            <div className="text-sm text-zinc-500">{last.who} · {cfg.boxes.find((b) => b.id === last.box)?.name}{last.price && last.price.basis !== "triage" ? ` · ${last.price.sold} ventes, ${last.price.asks} annonces` : ""}</div>
+            <div className="text-sm text-zinc-500">{cfg.boxes.find((b) => b.id === last.box)?.name}{last.price && last.price.basis !== "triage" ? ` · ${last.price.sold} ventes, ${last.price.asks} annonces` : ""}</div>
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-2xl text-zinc-600">En attente du premier scan…</div>
@@ -78,20 +76,9 @@ export default function Board() {
       {/* leaderboard + box */}
       <section className="flex min-h-0 flex-col gap-5">
         <div className="rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Classement</h2>
-            <div className="text-sm text-zinc-500">{st.count} cartes · total <b className="font-medium text-white">{fmt(st.total)}</b></div>
-          </div>
-          {lead.map((p, i) => (
-            <div key={p.name} className="mt-4">
-              <div className="flex items-baseline justify-between">
-                <div className="text-2xl font-semibold">{p.name}</div>
-                <div className="text-4xl font-semibold tabular-nums">{fmt(p.total)}</div>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-900"><div className={`h-full rounded-full ${i === 0 ? "bg-white" : "bg-zinc-600"}`} style={{ width: `${(p.total / max) * 100}%` }} /></div>
-              <div className="mt-1 text-xs text-zinc-500">{p.count} cartes{p.best && eur(p.best) > 0 ? ` · meilleure : ${p.best.card?.player} ${fmt(eur(p.best))}` : ""}</div>
-            </div>
-          ))}
+          <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Total</h2>
+          <div className="mt-3 text-7xl font-semibold tabular-nums">{fmt(st.total)}</div>
+          <div className="mt-2 text-sm text-zinc-500">{st.count} cartes{st.cost > 0 ? ` · achat ${fmt(st.cost)} · ${st.total >= st.cost ? "+" : ""}${Math.round((st.total / st.cost - 1) * 100)} %` : ""}</div>
         </div>
         <div className="min-h-0 flex-1 rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] p-5">
           <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Par box</h2>
@@ -118,7 +105,7 @@ export default function Board() {
             <div key={s.id} className={`rounded-lg border p-2 ${eur(s) > 50 ? "border-amber-200/60" : "border-white/10"}`}>
               <img src={`/api/thumb/${s.id}`} alt="" className="aspect-[5/7] w-full rounded-lg bg-zinc-900 object-cover" />
               <div className="mt-1 truncate text-sm font-medium">{s.card?.player}</div>
-              <div className="truncate text-[11px] text-zinc-400">{parLabel(s)} · {s.who}</div>
+              <div className="truncate text-[11px] text-zinc-400">{parLabel(s)}</div>
               <div className={`text-xl font-semibold ${TIER_TEXT[tier(eur(s))]}`}>{fmt(eur(s))}</div>
             </div>
           ))}
@@ -130,7 +117,7 @@ export default function Board() {
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 text-center">
           <div className="text-xl font-medium uppercase tracking-[0.3em] text-amber-200">Plus de 50 €</div>
           <div className="mt-8 text-6xl font-semibold">{hit.card?.player}</div>
-          <div className="mt-2 text-2xl text-zinc-400">{parLabel(hit)} · {hit.who}</div>
+          <div className="mt-2 text-2xl text-zinc-400">{parLabel(hit)}</div>
           <div className="mt-8 text-9xl font-semibold tabular-nums text-amber-200">{fmt(eur(hit))}</div>
         </div>
       )}

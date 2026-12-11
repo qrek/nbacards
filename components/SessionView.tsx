@@ -5,9 +5,9 @@ import type { Scan, SessionConfig } from "@/lib/types";
 
 export function toCsv(scans: Scan[], cfg: SessionConfig) {
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = [["heure", "qui", "box", "joueur", "set", "section", "numero", "RC", "parallele", "prix_eur", "prix_usd", "ventes", "annonces", "fiabilite", "corrections"]];
+  const rows = [["heure", "box", "joueur", "set", "section", "numero", "RC", "parallele", "prix_eur", "prix_usd", "ventes", "annonces", "fiabilite", "corrections"]];
   for (const s of [...scans].sort((a, b) => a.ts - b.ts))
-    rows.push([new Date(s.ts).toLocaleTimeString("fr-FR"), s.who, cfg.boxes.find((b) => b.id === s.box)?.name ?? s.box, s.card?.player ?? "", s.card?.setLabel ?? "", s.card?.sectionName ?? "", s.card?.number ?? "", s.card?.rc ? "RC" : "", parLabel(s), String(s.price?.eur ?? ""), String(s.price?.usd ?? ""), String(s.price?.sold ?? ""), String(s.price?.asks ?? ""), s.price?.reliability ?? "", s.corrections.map((c) => `${c.field}: ${c.from} -> ${c.to}`).join(" ; ")]);
+    rows.push([new Date(s.ts).toLocaleTimeString("fr-FR"), cfg.boxes.find((b) => b.id === s.box)?.name ?? s.box, s.card?.player ?? "", s.card?.setLabel ?? "", s.card?.sectionName ?? "", s.card?.number ?? "", s.card?.rc ? "RC" : "", parLabel(s), String(s.price?.eur ?? ""), String(s.price?.usd ?? ""), String(s.price?.sold ?? ""), String(s.price?.asks ?? ""), s.price?.reliability ?? "", s.corrections.map((c) => `${c.field}: ${c.from} -> ${c.to}`).join(" ; ")]);
   return rows.map((r) => r.map(esc).join(";")).join("\n");
 }
 
@@ -28,16 +28,6 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
           <div className="text-3xl font-semibold tabular-nums">{fmt(st.total)}</div>
           <div className="text-xs text-zinc-400">{st.count} cartes{st.cost > 0 ? ` · rentabilité ${Math.round((st.total / st.cost - 1) * 100)} %` : ""}</div>
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        {st.people.map((p, i) => (
-          <div key={p.name} className="rounded-lg bg-zinc-900/60 ring-1 ring-white/[0.06] p-3">
-            <input defaultValue={p.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== p.name) onConfig({ ...cfg, people: cfg.people.map((x, j) => (j === i ? v : x)) }); }} className="w-full bg-transparent text-sm font-medium text-zinc-300 outline-none" />
-            <div className="text-2xl font-semibold tabular-nums">{fmt(p.total)}</div>
-            <div className="text-xs text-zinc-500">{p.count} cartes</div>
-          </div>
-        ))}
       </div>
 
       <div className="space-y-2">
@@ -81,7 +71,7 @@ export default function SessionView({ cfg, scans, onConfig, onPick, onReset }: {
             <button key={s.id} onClick={() => onPick(s.id)} className="flex w-full items-center gap-2 rounded-xl bg-zinc-900/60 ring-1 ring-white/[0.06] px-3 py-2 text-left">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{s.card?.player ?? "Non reconnue"} {s.needsConfirm && <span className="text-xs font-normal text-amber-200">à vérifier</span>}</div>
-                <div className="truncate text-[11px] text-zinc-500">{s.card?.sectionName} · {parLabel(s)} · {s.who} · {cfg.boxes.find((b) => b.id === s.box)?.name}</div>
+                <div className="truncate text-[11px] text-zinc-500">{s.card?.sectionName} · {parLabel(s)} · {cfg.boxes.find((b) => b.id === s.box)?.name}</div>
               </div>
               <div className={`font-semibold tabular-nums ${TIER_TEXT[tier(s.price?.eur)]}`}>{s.price ? (s.price.basis === "triage" ? "~0 €" : fmt(s.price.eur)) : "?"}</div>
             </button>
