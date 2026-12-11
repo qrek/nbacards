@@ -28,7 +28,7 @@ type Raw = Record<string, unknown>;
 function toResult(o: Raw, t0: number): EngineResult {
   const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   return {
-    engine: "llm",
+    engine: geminiGood ? `llm:${geminiGood}` : "llm",
     ok: true,
     ms: Date.now() - t0,
     candidates: [
@@ -48,7 +48,7 @@ function parseJson(text: string): Raw {
   return JSON.parse(m[0]);
 }
 
-const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean) as string[])];
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"].filter(Boolean) as string[])];
 let geminiGood: string | null = null; // dernier modèle qui a répondu
 
 async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number): Promise<Raw> {
@@ -59,7 +59,7 @@ async function geminiCall(model: string, image: Uint8Array, mime: string, key: s
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt() }] },
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { text: "Identifie cette carte. JSON uniquement." }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
+      generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 1500 },
     }),
   });
   if (!r.ok) throw new Error(`Gemini ${model} HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
