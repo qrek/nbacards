@@ -4,15 +4,19 @@ import type { EngineResult, SetId } from "../types";
 /** Moteur vision LLM — OPTIONNEL : actif si GEMINI_API_KEY (offre gratuite Google) ou ANTHROPIC_API_KEY est définie. */
 export const llmEnabled = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
 
-let systemCache: string | null = null;
-function systemPrompt() {
-  if (systemCache) return systemCache;
+const systemCache: Record<string, string> = {};
+/** Prompt système : checklist du set de la box sélectionnée (ou des 2 sets si inconnue). */
+function systemPrompt(setId?: SetId | null) {
+  const k = setId ?? "all";
+  if (systemCache[k]) return systemCache[k];
+  const ids = setId ? [setId] : SET_IDS;
   const parts: string[] = [
-    "Tu identifies UNE carte NBA photographiée, sortie d'une Mega Box d'un de ces 2 sets. Lis le texte imprimé (nom du joueur, logo du set, numérotation dorée type 12/99) et décris la couleur/texture de la bordure.",
+    `Tu identifies UNE carte NBA photographiée, sortie d'une Mega Box ${setId ? "du set ci-dessous" : "d'un de ces 2 sets"}. Lis le texte imprimé (nom du joueur, nom de l'insert, numérotation type 12/99 si visible) et observe la couleur et la texture de la bordure.`,
     'Réponds UNIQUEMENT en JSON strict : {"player":string,"set":string,"subset":string,"card_number":string|null,"parallel_guess":string,"border_color":string,"finish":string,"serial_number":string|null,"is_rookie":boolean,"is_auto":boolean,"is_relic":boolean,"confidence":number}',
-    '"subset" doit être un nom de section ci-dessous ("Base" si carte de base). "parallel_guess" doit être "Base" ou un parallèle listé pour cette section. "finish" ∈ holo|foil|chrome|wood|matte|rainbow|autre.',
+    '"player" = le nom imprimé sur la carte. "subset" = un nom de section ci-dessous ("Base" pour une carte de base). "parallel_guess" = "Base" ou exactement un des parallèles listés pour cette section. "finish" ∈ holo|foil|chrome|wood|matte|rainbow|autre.',
+    "Repères parallèles : une carte de base a une bordure blanche/mate sans reflet. Les parallèles \"Holo Foil\" ont une bordure pailletée scintillante ; la COULEUR de cette bordure donne la variante (argent/neutre = \"Holo Foil\" simple, rose = Pink, turquoise = Aqua, jaune = Yellow, violet = Purple, bleu = Blue, vert = Green, doré = Gold, orange = Orange, noir = Black, rouge = Red). \"Rainbow Foilboard\" = reflet arc-en-ciel lisse sans paillettes. \"Wood\" = bordure imitation bois. Sur Stadium Club, les parallèles sont des teintes de couleur de la bordure/du fond (Light Blue = bleu ciel). En cas de doute entre base et parallèle, décris honnêtement border_color.",
   ];
-  for (const id of SET_IDS) {
+  for (const id of ids) {
     const s = SETS[id];
     parts.push(`\n## ${s.year} ${s.name}`);
     for (const sec of s.sections.filter((x) => x.inMega)) {
@@ -21,7 +25,7 @@ function systemPrompt() {
       parts.push(`### ${sec.name} [${sec.type}] — parallèles Mega: ${pars || "aucun"}\n${players}`);
     }
   }
-  return (systemCache = parts.join("\n"));
+  return (systemCache[k] = parts.join("\n"));
 }
 
 type Raw = Record<string, unknown>;
@@ -52,13 +56,13 @@ function parseJson(text: string): Raw {
 const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"].filter(Boolean) as string[])];
 let geminiGood: string | null = null; // dernier modèle qui a répondu
 
-async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number, thinking?: string): Promise<Raw> {
+async function geminiCall(model: string, image: Uint8Array, mime: string, key: string, ms: number, thinking?: string, setId?: SetId | null): Promise<Raw> {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": key, "content-type": "application/json" },
     signal: AbortSignal.timeout(ms),
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt() }] },
+      systemInstruction: { parts: [{ text: systemPrompt(setId) }] },
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { text: "Identifie cette carte. JSON uniquement." }] }],
       generationConfig: { responseMimeType: "application/json", temperature: 0, maxOutputTokens: 1500, ...(thinking && thinking !== "default" ? { thinkingConfig: { thinkingLevel: thinking } } : {}) },
     }),
@@ -69,7 +73,7 @@ async function geminiCall(model: string, image: Uint8Array, mime: string, key: s
 }
 
 /** Essaie les modèles dans l'ordre (surcharge 503 / quota 429 / modèle inconnu 404 => suivant). */
-export type LlmOpts = { model?: string; thinking?: string };
+export type LlmOpts = { model?: string; thinking?: string; setId?: SetId | null };
 async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpts = {}): Promise<Raw> {
   const base = opts.model ? [opts.model] : GEMINI_MODELS();
   const order = geminiGood && !opts.model ? [geminiGood, ...base.filter((m) => m !== geminiGood)] : base;
@@ -81,12 +85,12 @@ async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpt
     try {
       let out: Raw;
       try {
-        out = await geminiCall(m, image, mime, key, 4000, noThinking.has(m) ? undefined : thinking);
+        out = await geminiCall(m, image, mime, key, 4000, noThinking.has(m) ? undefined : thinking, opts.setId);
       } catch (e) {
         // certains modèles refusent le réglage de réflexion : on réessaie sans
         if (!/HTTP 400/.test(String(e)) || noThinking.has(m)) throw e;
         noThinking.add(m);
-        out = await geminiCall(m, image, mime, key, 4000);
+        out = await geminiCall(m, image, mime, key, 4000, undefined, opts.setId);
       }
       geminiGood = m;
       return out;
@@ -99,7 +103,7 @@ async function gemini(image: Uint8Array, mime: string, key: string, opts: LlmOpt
 }
 const noThinking = new Set<string>();
 
-async function anthropic(image: Uint8Array, mime: string, key: string): Promise<Raw> {
+async function anthropic(image: Uint8Array, mime: string, key: string, setId?: SetId | null): Promise<Raw> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -107,7 +111,7 @@ async function anthropic(image: Uint8Array, mime: string, key: string): Promise<
     body: JSON.stringify({
       model: process.env.LLM_MODEL || "claude-haiku-5-5",
       max_tokens: 300,
-      system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
+      system: [{ type: "text", text: systemPrompt(setId), cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mime || "image/jpeg", data: Buffer.from(image).toString("base64") } }, { type: "text", text: "Identifie cette carte. JSON uniquement." }] }],
     }),
   });
@@ -121,7 +125,7 @@ export async function identifyLlm(image: Uint8Array, mime: string, opts: LlmOpts
   try {
     const g = process.env.GEMINI_API_KEY, a = process.env.ANTHROPIC_API_KEY;
     if (g) return toResult(await gemini(image, mime, g, opts), t0);
-    if (a) return toResult(await anthropic(image, mime, a), t0);
+    if (a) return toResult(await anthropic(image, mime, a, opts.setId), t0);
     return { engine: "llm", ok: false, ms: 0, error: "désactivé (pas de clé)", candidates: [] };
   } catch (e) {
     return { engine: "llm", ok: false, ms: Date.now() - t0, error: String(e), candidates: [] };

@@ -13,6 +13,7 @@ export const ENGINES: Engine[] = [
 export async function identify(img: Uint8Array, mime: string, hint: FusionHint, mode?: string, opts?: LlmOpts): Promise<Identification> {
   const t0 = Date.now();
   const active = ENGINES.filter((e) => e.enabled());
+  opts = { ...opts, setId: hint.boxSetId ?? null };
   // LLM_MODE=always (défaut) : les 2 moteurs en parallèle. LLM_MODE=fallback : le LLM seulement si le 1er moteur doute (coût/quota minimal).
   const always = (mode || process.env.LLM_MODE || "always") !== "fallback";
   const first = active.filter((e) => always || e.name !== "llm");

@@ -76,7 +76,9 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
     if (!r.ok) continue;
     for (const c of r.candidates) {
       if (!c.player) continue;
-      const engineSet = resolveSet(c.set, c.year);
+      let engineSet = resolveSet(c.set, c.year);
+      // La box sélectionnée fait foi : un LLM qui annonce l'autre set alors que le joueur est dans le set de la box se trompe de produit.
+      if (hint.boxSetId && engineSet && engineSet !== hint.boxSetId && r.engine.startsWith("llm") && findPlayer(hint.boxSetId, c.player).some((h) => h.sim === 1)) engineSet = hint.boxSetId;
       const trySets: SetId[] = engineSet ? [engineSet] : hint.boxSetId ? [hint.boxSetId, ...SET_IDS.filter((s) => s !== hint.boxSetId)] : SET_IDS;
       let found = false;
       for (const s of trySets) {
@@ -89,7 +91,7 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
             const secMatch = sec ? entry.sectionId === sec.id : entry.sectionType === "base";
             let score = c.confidence * sim;
             if (!engineSet) score *= 0.6; // le moteur a répondu hors checklist
-            if (hint.boxSetId && s !== hint.boxSetId) score *= 0.9;
+            if (hint.boxSetId && s !== hint.boxSetId) score *= 0.75;
             if (!secMatch) score *= sec ? 0.45 : 0.7;
             if (!entry.inMega) score *= 0.85;
             return { entry, score, secMatch };
@@ -161,22 +163,32 @@ export function fuse(results: EngineResult[], hint: FusionHint = {}): Identifica
       } else pConf = 0.5;
       if (!options.includes(parallel)) options = [...options, parallel];
     } else {
-      let hit: ParallelOption | null = null;
-      for (const g of guesses) {
-        const o = matchOption(options, g.name);
-        if (o) {
-          hit = o;
-          const agree = guesses.filter((x) => x.engine !== g.engine && matchOption(options, x.name) === o).length > 0;
-          // un seul moteur qui annonce un parallèle = à confirmer (les reflets trompent la reco visuelle)
-          pConf = agree ? 0.95 : Math.min(0.7, g.confidence * (o.serial ? 0.8 : 1));
-          break;
-        }
+      // Avis de chaque moteur, ramené aux parallèles possibles en Mega ("Base" = options[0]).
+      const per = tops.map((t) => {
+        const gs = t.c.parallelGuesses ?? [];
+        let opt: ParallelOption | null = null;
+        for (const g of gs) if ((opt = matchOption(options, g.name))) break;
+        return { llm: t.engine.startsWith("llm"), said: gs.length > 0, opt, conf: gs[0]?.confidence ?? 0 };
+      });
+      const llm = per.find((x) => x.llm);
+      const vis = per.find((x) => !x.llm);
+      const llmOpt = llm?.said ? llm.opt : null; // null = pas d'avis exploitable
+      const visOpt = vis ? (vis.said ? vis.opt : options[0]) : null; // CardSight sans suggestion = base
+      if (llm && vis) {
+        if (llmOpt && visOpt && llmOpt === visOpt) [parallel, pConf] = [llmOpt, llmOpt === options[0] ? 0.92 : 0.95];
+        else if (llmOpt && llmOpt !== options[0]) [parallel, pConf] = [llmOpt, 0.7]; // le LLM voit un parallèle précis
+        else if (visOpt && visOpt !== options[0]) [parallel, pConf] = [visOpt, 0.6]; // un moteur voit un parallèle, l'autre dit base
+        else if (llmOpt === options[0]) pConf = vis.said ? 0.6 : 0.9; // suggestion visuelle hors Mega => doute
+        else pConf = 0.55;
+      } else if (llm) {
+        if (llmOpt) [parallel, pConf] = [llmOpt, llmOpt === options[0] ? 0.82 : 0.7];
+      } else if (vis) {
+        if (vis.said && vis.opt && vis.opt !== options[0]) [parallel, pConf] = [vis.opt, Math.min(0.7, vis.conf)]; // un seul moteur qui annonce un parallèle = à confirmer
+        else pConf = vis.said ? 0.55 : 0.85;
       }
-      if (hit) parallel = hit;
-      else {
-        const byColor = seenColor ? options.slice(1).filter((o) => colorMatches(o.color, seenColor)) : [];
-        if (byColor.length) [parallel, pConf] = [byColor.find((o) => !o.serial) ?? byColor[0], 0.6];
-        else pConf = guesses.length ? 0.55 : 0.85; // suggestion hors Mega => doute ; aucune suggestion => base probable
+      if (parallel === options[0] && pConf < 0.8 && seenColor) {
+        const byColor = options.slice(1).filter((o) => colorMatches(o.color, seenColor));
+        if (byColor.length && !/white|blanc|none|aucun/i.test(seenColor)) parallel = byColor.find((o) => !o.serial) ?? byColor[0];
       }
     }
   }
