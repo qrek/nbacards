@@ -8,18 +8,26 @@ export function loadCv(): Promise<any> {
   if (cvPromise) return cvPromise;
   cvPromise = new Promise((resolve, reject) => {
     const w = window as any;
-    const done = async () => {
+    // Attention : le module Emscripten est "thenable" ; le résoudre tel quel dans une Promise boucle à l'infini.
+    const fin = (m: any) => {
       try {
-        let cv = w.cv;
-        if (cv && typeof cv.then === "function") cv = await cv;
-        if (cv?.Mat) return resolve((w.cv = cv));
-        cv.onRuntimeInitialized = () => resolve(cv);
+        if (m && typeof m.then === "function" && !(m instanceof Promise)) delete m.then;
+      } catch {}
+      w.cv = m;
+      resolve(m);
+    };
+    const done = () => {
+      try {
+        const cv = w.cv;
+        if (cv instanceof Promise) cv.then(fin, reject);
+        else if (cv?.Mat) fin(cv);
+        else cv.onRuntimeInitialized = () => fin(cv);
       } catch (e) {
         reject(e);
       }
     };
     const s = document.createElement("script");
-    s.src = "https://docs.opencv.org/4.10.0/opencv.js";
+    s.src = "/opencv.js";
     s.async = true;
     s.onload = done;
     s.onerror = () => reject(new Error("OpenCV indisponible"));

@@ -85,11 +85,15 @@ export default function Scanner() {
   useEffect(() => {
     let stream: MediaStream | null = null;
     let dead = false;
+    if (needPin) return; // la vidéo n'est montée qu'après le PIN
+    setCamError(null);
     (async () => {
       try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("navigateur sans accès caméra (HTTPS requis)");
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
         if (dead) return stream.getTracks().forEach((t) => t.stop());
-        const v = videoRef.current!;
+        const v = videoRef.current;
+        if (!v) throw new Error("vidéo non prête, recharge la page");
         v.srcObject = stream;
         await v.play().catch(() => {});
         const track = stream.getVideoTracks()[0];
@@ -107,7 +111,7 @@ export default function Scanner() {
       dead = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [needPin]);
   const toggleTorch = async () => {
     try {
       await trackRef.current?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] });
